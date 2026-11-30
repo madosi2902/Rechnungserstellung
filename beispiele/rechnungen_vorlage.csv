@@ -1,0 +1,4 @@
+rechnung;kundennummer;kunde;email;strasse;plz;ort;land;rechnungsdatum;leistungsdatum;position;beschreibung;menge;einheit;einzelpreis;ust;einleitung;bemerkung
+A-001;;Muster GmbH;;Hauptstraße 1;10115;Berlin;DE;30.11.2026;28.11.2026;Beratung;Workshop vor Ort;8;Stunden;95,00;19;;
+A-001;;Muster GmbH;;Hauptstraße 1;10115;Berlin;DE;30.11.2026;28.11.2026;Anfahrt;Pauschale;1;Pauschal;45,00;19;;
+A-002;10003;Beispiel AG;;;;;;30.11.2026;;Wartungsvertrag November;;1;Monat;1.250,00;19;;Zahlbar innerhalb von 14 Tagen.

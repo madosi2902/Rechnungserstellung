@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rechnungs-Automatisierung</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --text:#1c2430; --muted:#5d6b7c; --line:#dde2e8;
+          --accent:#1f5fbf; --ok:#1e7a46; --err:#b3261e; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+         background:var(--bg); color:var(--text); }
+  main { max-width:960px; margin:0 auto; padding:24px 16px 64px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  .sub { color:var(--muted); margin:0 0 20px; }
+  nav { display:flex; gap:4px; border-bottom:1px solid var(--line); margin-bottom:20px; flex-wrap:wrap; }
+  nav a { padding:8px 14px; text-decoration:none; color:var(--muted); border-bottom:2px solid transparent; }
+  nav a.on { color:var(--accent); border-color:var(--accent); font-weight:600; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:18px; margin-bottom:16px; }
+  label { display:block; font-size:13px; color:var(--muted); margin-bottom:4px; }
+  input { font:inherit; padding:7px 9px; border:1px solid var(--line); border-radius:6px; width:100%; }
+  .row { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:12px; align-items:end; }
+  button, .btn { font:inherit; background:var(--accent); color:#fff; border:0; border-radius:6px;
+                 padding:8px 16px; cursor:pointer; text-decoration:none; display:inline-block; }
+  .btn.small { padding:3px 10px; font-size:13px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; font-size:13px; }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .scroll { overflow-x:auto; }
+  .msg { padding:10px 14px; border-radius:6px; margin-bottom:16px; }
+  .msg.err { background:#fdecea; color:var(--err); }
+  .ok { color:var(--ok); } .bad { color:var(--err); }
+  .hint { color:var(--muted); font-size:13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Rechnungs-Automatisierung</h1>
+  <p class="sub">Lexware Office: CSV-Import als Entwurf, Rechnungssuche und Belege für die Steuerkanzlei.</p>
+  <nav>
+    <a href="/?tab=import" class="{{ 'on' if tab=='import' }}">CSV-Import</a>
+    <a href="/suchen" class="{{ 'on' if tab=='suchen' }}">Rechnung suchen</a>
+    <a href="/?tab=export" class="{{ 'on' if tab=='export' }}">Steuerkanzlei-Export</a>
+  </nav>
+
+  {% if error %}<div class="msg err">{{ error }}</div>{% endif %}
+
+  {% if tab == 'import' %}
+    {% if results %}
+      <div class="card">
+        <h2>Ergebnis</h2>
+        <table>
+          <tr><th>Rechnung</th><th>Kunde</th><th>Status</th></tr>
+          {% for r in results %}
+          <tr><td>{{ r.key }}</td><td>{{ r.customer }}</td>
+              <td class="{{ 'ok' if r.ok else 'bad' }}">{{ '✔' if r.ok else '✘' }} {{ r.message }}</td></tr>
+          {% endfor %}
+        </table>
+        <p class="hint">Die Rechnungen liegen jetzt in Lexware Office unter <b>Rechnungen → Entwürfe</b>
+          und können dort geprüft und finalisiert werden.</p>
+      </div>
+    {% elif drafts %}
+      <div class="card">
+        <h2>Vorschau: {{ filename }}</h2>
+        <div class="scroll"><table>
+          <tr><th>Rechnung</th><th>Kunde</th><th>Datum</th><th>Positionen</th><th class="num">Netto</th></tr>
+          {% for d in drafts %}
+          <tr><td>{{ d.key }}</td>
+              <td>{{ d.customer_label }}{% if d.contact_lookup %} <span class="hint">(Lexware-Kontakt)</span>{% endif %}</td>
+              <td>{{ d.payload.voucherDate[:10] }}</td>
+              <td>{% for li in d.payload.lineItems %}{{ li.quantity|round(2) }} × {{ li.name }}<br>{% endfor %}</td>
+              <td class="num">{{ '%.2f'|format(d.net_total) }} €</td></tr>
+          {% endfor %}
+        </table></div>
+        <form method="post" action="/import/senden" style="margin-top:14px">
+          <input type="hidden" name="token" value="{{ token }}">
+          <button>{{ drafts|length }} Entwürfe in Lexware anlegen</button>
+          <a href="/" style="margin-left:10px">Abbrechen</a>
+        </form>
+      </div>
+    {% else %}
+      <div class="card">
+        <form method="post" action="/import/vorschau" enctype="multipart/form-data">
+          <label>CSV-Datei (eine Zeile pro Position, Spalte „rechnung“ gruppiert)</label>
+          <div class="row"><input type="file" name="csv" accept=".csv,text/csv"><button>Prüfen &amp; Vorschau</button></div>
+        </form>
+        <p class="hint">Vor dem Senden wird eine Vorschau angezeigt. Rechnungen werden nur als <b>Entwurf</b> angelegt.</p>
+      </div>
+    {% endif %}
+  {% endif %}
+
+  {% if tab == 'suchen' %}
+    <div class="card">
+      <form method="get" action="/suchen" class="row">
+        <div><label>Rechnungsnummer</label><input name="nummer" value="{{ q.nummer if q }}"></div>
+        <div><label>Kunde</label><input name="kunde" value="{{ q.kunde if q }}"></div>
+        <div><label>Von</label><input type="date" name="von" value="{{ q.von if q }}"></div>
+        <div><label>Bis</label><input type="date" name="bis" value="{{ q.bis if q }}"></div>
+        <div><button>Suchen</button></div>
+      </form>
+    </div>
+    {% if vouchers is defined %}
+      <div class="card scroll">
+        <p>{{ vouchers|length }} Treffer</p>
+        <table>
+          <tr><th>Nummer</th><th>Datum</th><th>Kunde</th><th class="num">Brutto</th><th>Status</th><th></th></tr>
+          {% for v in vouchers %}
+          <tr><td>{{ v.voucherNumber or '(Entwurf)' }}</td><td>{{ (v.voucherDate or '')[:10] }}</td>
+              <td>{{ v.contactName }}</td><td class="num">{{ '%.2f'|format(v.totalAmount or 0) }} €</td>
+              <td>{{ v.voucherStatus }}</td>
+              <td>{% if v.voucherStatus != 'draft' %}<a class="btn small"
+                  href="/pdf/{{ v.id }}?nr={{ v.voucherNumber|urlencode }}&datum={{ (v.voucherDate or '')[:10] }}&kunde={{ (v.contactName or '')|urlencode }}">PDF</a>{% endif %}</td></tr>
+          {% endfor %}
+        </table>
+      </div>
+    {% endif %}
+  {% endif %}
+
+  {% if tab == 'export' %}
+    <div class="card">
+      <form method="get" action="/export" class="row">
+        <div><label>Von</label><input type="date" name="von" value="{{ month_start }}" required></div>
+        <div><label>Bis</label><input type="date" name="bis" value="{{ today }}" required></div>
+        <div><button>ZIP herunterladen</button></div>
+      </form>
+      <p class="hint">Enthält alle finalisierten Rechnungen des Zeitraums als PDF plus eine Übersicht
+        (<code>uebersicht.csv</code>) – fertig zum Weiterleiten an die Steuerkanzlei.</p>
+    </div>
+  {% endif %}
+</main>
+</body>
+</html>
