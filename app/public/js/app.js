@@ -82,10 +82,16 @@ async function ensureSettings() {
   if (!state.settings) state.settings = migrate(await api("/settings"));
   return state.settings;
 }
+// Nur die geänderten Felder senden – der Server führt sie mit dem gespeicherten Stand zusammen.
 async function saveSettings(patch) {
-  state.settings = migrate(await api("/settings", { method: "PUT", body: { ...state.settings, ...patch } }));
+  state.settings = migrate(await api("/settings", { method: "PUT", body: patch }));
 }
-const sv = (next) => saveSettings({ payers: next.payers, mappings: next.mappings, dismissed: next.dismissed });
+// Änderungen an Zahlern immer auf dem neuesten Stand ausführen (andere Geräte könnten gespeichert haben).
+async function mutate(fn) {
+  const fresh = migrate(await api("/settings"));
+  const next = fn(fresh);
+  await saveSettings({ payers: next.payers, mappings: next.mappings, dismissed: next.dismissed });
+}
 
 // ---------------------------------------------------------------------- Login
 async function showLogin() {
@@ -206,7 +212,7 @@ function suggestionsCard(groups) {
       h("div", { class: "center" },
         h("button", { class: "btn small", onclick: () => openMerge(sg.groups, `Familie ${sg.nachname}`) }, "Zusammenführen"),
         h("button", { class: "btn small secondary", style: "margin-top:4px", onclick: async () => {
-          await saveSettings({ dismissed: [...(state.settings.dismissed || []), sg.nachname.toLocaleLowerCase("de")] });
+          await mutate((st) => ({ ...st, dismissed: [...(st.dismissed || []), sg.nachname.toLocaleLowerCase("de")] }));
           renderImport();
         } }, "Nein"))))));
 }
@@ -229,7 +235,7 @@ function openGroup(g) {
     g.payerId && g.namen.length > 1 ? h("div", {}, h("label", {}, "Spieler auf dieser Rechnung"),
       g.namen.map((n) => h("div", { class: "entry" }, h("div", { class: "grow" }, n),
         h("button", { class: "btn small secondary", onclick: async () => {
-          await sv(unassignName(state.settings, n)); closeSheet(); toast(`„${n}“ abgetrennt`); renderImport();
+          await mutate((st) => unassignName(st, n)); closeSheet(); toast(`„${n}“ abgetrennt`); renderImport();
         } }, "Abtrennen")))) : "",
     h("details", { style: "margin-top:12px" }, h("summary", {}, "Einheiten anzeigen"),
       g.entries.map((e) => h("div", { class: "entry" },
@@ -267,9 +273,8 @@ function openMerge(preselected, suggestedName = "") {
       if (!n) { name.focus(); toast("Bitte den Namen des Zahlers eingeben"); return; }
       if (!chosen.length) { toast("Bitte mindestens einen Spieler auswählen"); return; }
       const target = chosen.find((g) => g.payerId);
-      const { settings } = assignNames(state.settings, chosen.flatMap((g) => g.namen),
-        { payerId: target?.payerId, payer: { name: n } });
-      await sv(settings);
+      await mutate((st) => assignNames(st, chosen.flatMap((g) => g.namen),
+        { payerId: target?.payerId && st.payers[target.payerId] ? target.payerId : undefined, payer: { name: n } }).settings);
       closeSheet(); toast(`${chosen.flatMap((g) => g.namen).length} Spieler → ${n} gespeichert`); renderImport();
     } }, "Speichern"),
     h("button", { class: "btn secondary", style: "margin-top:8px", onclick: closeSheet }, "Abbrechen"));
@@ -300,8 +305,8 @@ function editPayer(g, { onDone = renderImport } = {}) {
     if (!n) { toast("Bitte einen Namen eingeben"); return; }
     const payer = { name: n, street: street.value.trim(), zip: zip.value.trim(), city: city.value.trim(),
                     contactId: contact?.id || "", contactName: contact?.name || "" };
-    const { settings } = assignNames(state.settings, g.namen, { payerId: g.payerId, payer });
-    await sv(settings);
+    await mutate((st) => assignNames(st, g.namen,
+      { payerId: g.payerId && st.payers[g.payerId] ? g.payerId : undefined, payer }).settings);
     closeSheet(); toast(`Gespeichert: ${n}`); onDone();
   };
   const form = [
@@ -313,7 +318,7 @@ function editPayer(g, { onDone = renderImport } = {}) {
     streetF, h("div", { class: "grid2" }, zipF, cityF),
     h("button", { class: "btn", onclick: save }, "Speichern"),
     g.payerId ? h("button", { class: "btn secondary", style: "margin-top:8px", onclick: async () => {
-      await sv(deletePayer(state.settings, g.payerId)); closeSheet(); toast("Zahler gelöscht"); onDone();
+      await mutate((st) => deletePayer(st, g.payerId)); closeSheet(); toast("Zahler gelöscht"); onDone();
     } }, "Zahler löschen (Spieler wieder einzeln)") : "",
     h("button", { class: "btn secondary", style: "margin-top:8px", onclick: closeSheet }, "Abbrechen"),
   ];
