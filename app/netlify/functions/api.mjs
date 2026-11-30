@@ -70,6 +70,9 @@ export async function handle(req, { lexwareFactory } = {}) {
       return json(await lexware().searchInvoices(p));
     }
 
+    const det = path.match(/^\/(invoices|credit-notes)\/([\w-]+)$/);
+    if (det && req.method === "GET") return json(await lexware().invoiceDetails(det[2], det[1]));
+
     const pdf = path.match(/^\/invoices\/([\w-]+)\/pdf$/);
     if (pdf && req.method === "GET") {
       const data = await lexware().invoicePdf(pdf[1]);

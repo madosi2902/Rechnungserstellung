@@ -110,6 +110,16 @@ export function createLexware({ apiKey, baseUrl = "https://api.lexware.io", fetc
                                kunde: v.contactName, brutto: v.totalAmount, status: v.voucherStatus }));
     },
 
+    /** Rechnungsdetails inkl. Netto/USt je Steuersatz (auch für Entwürfe). */
+    async invoiceDetails(id, kind = "invoices") {
+      const v = await (await call("GET", `/v1/${kind}/${id}`)).json();
+      return { id: v.id, nummer: v.voucherNumber, datum: (v.voucherDate || "").slice(0, 10), status: v.voucherStatus,
+               kunde: v.address?.name, land: v.address?.countryCode, brutto: v.totalPrice?.totalGrossAmount,
+               netto: v.totalPrice?.totalNetAmount, ust: v.totalPrice?.totalTaxAmount,
+               steuer: (v.taxAmounts || []).map((t) => ({ satz: t.taxRatePercentage, netto: t.netAmount, ust: t.taxAmount })),
+               positionen: (v.lineItems || []).map((l) => ({ name: l.name, menge: l.quantity })) };
+    },
+
     async invoicePdf(id) {
       try {
         return await (await call("GET", `/v1/invoices/${id}/file`, { accept: "application/pdf" })).arrayBuffer();
