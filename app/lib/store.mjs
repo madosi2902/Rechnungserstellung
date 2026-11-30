@@ -35,7 +35,8 @@ export async function loadSettings() {
 }
 
 export async function saveSettings(settings) {
-  const clean = { ...DEFAULT_SETTINGS, ...settings };
+  // Mit dem gespeicherten Stand zusammenführen: fehlende Felder bleiben erhalten.
+  const clean = { ...(await loadSettings()), ...settings };
   if (!["gross", "net", "vatfree"].includes(clean.taxMode)) clean.taxMode = "gross";
   if (![0, 7, 19].includes(Number(clean.taxRate))) clean.taxRate = 19;
   const store = await blobStore();

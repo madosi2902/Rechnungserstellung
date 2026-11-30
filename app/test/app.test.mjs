@@ -117,6 +117,10 @@ test("API: Login, Kontakte, Entwurf anlegen, Suche, PDF", async () => {
     mappings: { "Ben Beispiel": { contactId: "c-wagner", name: "Familie Wagner" } } } })).json();
   assert.equal(s.taxMode, "vatfree");
   assert.equal((await (await call("/settings", { token })).json()).mappings["Ben Beispiel"].contactId, "c-wagner");
+  await call("/settings", { method: "PUT", token, body: { title: "Rechnung Training" } });
+  const after = await (await call("/settings", { token })).json();
+  assert.equal(after.title, "Rechnung Training");
+  assert.equal(after.mappings["Ben Beispiel"].contactId, "c-wagner", "Teil-Speichern darf Zuordnungen nicht löschen");
 
   const r = await call("/invoices", { method: "POST", token, body: {
     recipient: { contactId: "c-wagner" }, lineItems: [{ type: "custom", name: "x", quantity: 1 }], von: "2026-11-01", bis: "2026-11-30" } });
