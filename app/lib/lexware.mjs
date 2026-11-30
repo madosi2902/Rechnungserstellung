@@ -119,27 +119,40 @@ export const todayBerlin = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin" }).format(new Date());
 
 /** Baut den Rechnungs-Payload für Lexware. */
-export function buildInvoicePayload({ recipient, lineItems, von, bis, settings, today = todayBerlin() }) {
+/**
+ * Baut den Rechnungs-Payload für Lexware.
+ * Optional (z. B. für Shop-Bestellungen): voucherDate (JJJJ-MM-TT), delivery (Lieferung statt Leistung),
+ * taxMode, title, introduction, remark – sonst gelten die App-Einstellungen.
+ */
+export function buildInvoicePayload({ recipient, lineItems, von, bis, settings, today = todayBerlin(),
+                                      voucherDate, delivery, taxMode, title, introduction, remark }) {
   if (!lineItems?.length) throw new LexwareError("Rechnung ohne Positionen", 400);
+  const iso = /^\d{4}-\d{2}-\d{2}$/;
+  if (voucherDate && !iso.test(voucherDate)) throw new LexwareError("Ungültiges Rechnungsdatum", 400);
   const address = recipient?.contactId
     ? { contactId: recipient.contactId }
     : Object.fromEntries(Object.entries({
         name: String(recipient?.name || "").trim().slice(0, 200),
+        supplement: recipient?.supplement?.trim(),
         street: recipient?.street?.trim(), zip: recipient?.zip?.trim(), city: recipient?.city?.trim(),
-        countryCode: "DE" }).filter(([, v]) => v));
+        countryCode: (recipient?.countryCode || "DE").toUpperCase() }).filter(([, v]) => v));
   if (!address.contactId && !address.name) throw new LexwareError("Rechnungsempfänger fehlt", 400);
-  const shipping = von && bis && von !== bis
-    ? { shippingType: "serviceperiod", shippingDate: lexDate(von), shippingEndDate: lexDate(bis) }
-    : { shippingType: "service", shippingDate: lexDate(bis || von || today) };
+  const day = voucherDate || today;
+  const shipping = delivery
+    ? { shippingType: "delivery", shippingDate: lexDate(bis || day) }
+    : von && bis && von !== bis
+      ? { shippingType: "serviceperiod", shippingDate: lexDate(von), shippingEndDate: lexDate(bis) }
+      : { shippingType: "service", shippingDate: lexDate(bis || von || day) };
+  const mode = ["gross", "net", "vatfree"].includes(taxMode) ? taxMode : settings.taxMode || "gross";
   return {
-    voucherDate: lexDate(today),
+    voucherDate: lexDate(day),
     address,
     lineItems,
     totalPrice: { currency: "EUR" },
-    taxConditions: { taxType: settings.taxMode || "gross" },
+    taxConditions: { taxType: mode },
     shippingConditions: shipping,
-    title: settings.title || "Rechnung",
-    introduction: settings.intro || "",
-    remark: settings.remark || "",
+    title: title ?? settings.title ?? "Rechnung",
+    introduction: introduction ?? settings.intro ?? "",
+    remark: remark ?? settings.remark ?? "",
   };
 }

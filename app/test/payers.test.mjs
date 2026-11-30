@@ -59,3 +59,15 @@ test("Rechnungsadresse mit Straße/PLZ/Ort an Lexware", () => {
     lineItems: [{}], settings: {}, today: "2026-11-30" });
   assert.deepEqual(p.address, { name: "Dr. Tore Z.", street: "Weg 1", zip: "80331", city: "München", countryCode: "DE" });
 });
+
+test("Shop-Bestellung: eigenes Datum, Lieferung, eigene Texte", () => {
+  const p = buildInvoicePayload({ recipient: { name: "A B", street: "X 1", zip: "1", city: "C" }, lineItems: [{}],
+    settings: { taxMode: "net", title: "Rechnung" }, voucherDate: "2026-11-22", delivery: true, taxMode: "gross",
+    introduction: "TikTok #1", remark: "bezahlt" });
+  assert.equal(p.voucherDate, "2026-11-22T00:00:00.000+01:00");
+  assert.deepEqual(p.shippingConditions, { shippingType: "delivery", shippingDate: "2026-11-22T00:00:00.000+01:00" });
+  assert.equal(p.taxConditions.taxType, "gross");
+  assert.equal(p.introduction, "TikTok #1");
+  assert.equal(p.title, "Rechnung");
+  assert.throws(() => buildInvoicePayload({ recipient: { name: "x" }, lineItems: [{}], settings: {}, voucherDate: "22.11.2026" }), /datum/i);
+});
