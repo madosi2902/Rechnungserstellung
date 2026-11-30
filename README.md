@@ -60,3 +60,8 @@ Vorlage: [`beispiele/rechnungen_vorlage.csv`](beispiele/rechnungen_vorlage.csv).
 - PDFs gibt es nur für **finalisierte** Rechnungen – Entwürfe muss man vorher in Lexware abschließen.
 - Lexware erlaubt ca. 2 Anfragen pro Sekunde; das Tool hält das automatisch ein, große Exporte dauern daher etwas.
 - Tests: `python -m pytest`
+
+## Handy-App
+
+Im Ordner [`app/`](app/) liegt eine App für den Home-Bildschirm, die die Tennisbase-Abrechnung
+direkt in Lexware-Rechnungsentwürfe umwandelt. Einrichtung siehe [`app/README.md`](app/README.md).

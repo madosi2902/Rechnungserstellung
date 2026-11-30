@@ -1,0 +1,22 @@
+# Die Handy-App liegt im Ordner app/ (statische Seite + Server-Funktion).
+[build]
+  base = "app"
+  publish = "public"
+  functions = "netlify/functions"
+  command = "echo 'keine Build-Schritte nötig'"
+
+[functions]
+  node_bundler = "esbuild"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "no-referrer"
+    X-Frame-Options = "DENY"
+    Content-Security-Policy = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'"
+
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"

@@ -5,3 +5,5 @@ __pycache__/
 downloads/
 *.zip
 .venv/
+node_modules/
+.netlify/

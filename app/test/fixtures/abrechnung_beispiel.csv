@@ -1,0 +1,14 @@
+Tennisbase Coach - Abrechnung
+Zeitraum: 2026-11-01 bis 2026-11-30
+Erstellt: 2026-11-30
+
+Datum;Spieler;Dauer (Min);Art;Notiz;Stundensatz;Betrag
+2026-11-27;Anna Beispiel Ben Beispiel;60;Gruppentraining;;50.00;54.00
+2026-11-27;Carla Muster;60;Einzeltraining;+ Halle 15€ ;0.00;67.00
+2026-11-25;Dennis Probe;90;Einzeltraining;+ Bespannung 30€;0.00;108.00
+2026-11-20;Carla Muster;60;Einzeltraining;;0.00;52.00
+2026-11-18;Ben Beispiel;60;Einzeltraining;;0.00;52.00
+2026-11-03;Dennis P.;60;Gruppentraining;;0.00;27.00
+2026-10-30;Carla Muster;60;Einzeltraining;;0.00;52.00
+
+Gesamt;;;;;;;412.00

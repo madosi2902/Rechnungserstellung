@@ -1,0 +1,15 @@
+{
+  "name": "rechnungs-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "dev": "node test/devserver.mjs"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^8.1.0"
+  },
+  "devDependencies": {
+    "fflate": "0.8.2"
+  }
+}
