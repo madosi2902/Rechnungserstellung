@@ -73,6 +73,13 @@ export function createLexware({ apiKey, baseUrl = "https://api.lexware.io", fetc
         { params: finalize ? { finalize: "true" } : undefined, body: payload })).json();
     },
 
+    /** Gutschrift (z. B. Storno) zu einer bestehenden Rechnung – als Entwurf. */
+    async createCreditNote(payload, precedingId) {
+      const { shippingConditions, ...body } = payload;
+      return (await call("POST", "/v1/credit-notes",
+        { params: precedingId ? { precedingSalesVoucherId: precedingId } : undefined, body })).json();
+    },
+
     async searchInvoices({ nummer, kunde, von, bis, status = "any" } = {}) {
       // "#5485" oder "5485" -> "RE5485"
       let nr = String(nummer || "").replace(/[#\s]/g, "");
@@ -125,7 +132,7 @@ export const todayBerlin = () =>
  * taxMode, title, introduction, remark – sonst gelten die App-Einstellungen.
  */
 export function buildInvoicePayload({ recipient, lineItems, von, bis, settings, today = todayBerlin(),
-                                      voucherDate, delivery, taxMode, title, introduction, remark }) {
+                                      voucherDate, delivery, taxMode, taxSubType, title, introduction, remark }) {
   if (!lineItems?.length) throw new LexwareError("Rechnung ohne Positionen", 400);
   const iso = /^\d{4}-\d{2}-\d{2}$/;
   if (voucherDate && !iso.test(voucherDate)) throw new LexwareError("Ungültiges Rechnungsdatum", 400);
@@ -149,7 +156,8 @@ export function buildInvoicePayload({ recipient, lineItems, von, bis, settings, 
     address,
     lineItems,
     totalPrice: { currency: "EUR" },
-    taxConditions: { taxType: mode },
+    // taxSubType "distanceSales" = EU-Fernverkauf (OSS), Steuersatz des Ziellands
+    taxConditions: taxSubType === "distanceSales" ? { taxType: mode, taxSubType } : { taxType: mode },
     shippingConditions: shipping,
     title: title ?? settings.title ?? "Rechnung",
     introduction: introduction ?? settings.intro ?? "",

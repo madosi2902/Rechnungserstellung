@@ -29,6 +29,7 @@ export function fakeLexwareFetch() {
       if (!body.address?.contactId && !body.address?.name) return ok({ message: "address missing" }, 400);
       return ok({ id: `new-${calls.length}` }, 201);
     }
+    if (u.pathname === "/v1/credit-notes" && init.method === "POST") return ok({ id: "cn-1" }, 201);
     if (u.pathname === "/v1/voucherlist") {
       // wie die echte API: contactName wird ignoriert, voucherNumber filtert
       const nr = u.searchParams.get("voucherNumber");

@@ -138,6 +138,22 @@ test("API: Login, Kontakte, Entwurf anlegen, Suche, PDF", async () => {
   assert.equal(await (await call("/invoices/i2/pdf", { token })).text(), "%PDF-1.4 i2"); // Fallback-Weg
 });
 
+test("API: Gutschrift mit Bezug und OSS-Fernverkauf", async () => {
+  const { call, fake } = setup();
+  const { token } = await (await call("/login", { method: "POST", body: { password: "geheim-123" } })).json();
+  const r = await call("/credit-notes", { method: "POST", token, body: { precedingId: "i1", recipient: { name: "A" },
+    lineItems: [{ type: "custom", name: "x", quantity: 1 }], voucherDate: "2026-11-30", taxMode: "gross" } });
+  assert.equal(r.status, 200);
+  const cn = fake.calls.find((c) => c.path === "/v1/credit-notes");
+  assert.equal(cn.params.precedingSalesVoucherId, "i1");
+  assert.equal(cn.body.shippingConditions, undefined);
+  await call("/invoices", { method: "POST", token, body: { recipient: { name: "B", countryCode: "AT" },
+    lineItems: [{}], taxMode: "gross", taxSubType: "distanceSales" } });
+  const inv = fake.calls.filter((c) => c.path === "/v1/invoices" && c.method === "POST").at(-1);
+  assert.deepEqual(inv.body.taxConditions, { taxType: "gross", taxSubType: "distanceSales" });
+  assert.equal(inv.body.address.countryCode, "AT");
+});
+
 test("API: Lexware-Fehler werden verständlich weitergegeben", async () => {
   const { call } = setup();
   const { token } = await (await call("/login", { method: "POST", body: { password: "geheim-123" } })).json();

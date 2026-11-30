@@ -54,6 +54,13 @@ export async function handle(req, { lexwareFactory } = {}) {
       return json({ id: created.id, ok: true });
     }
 
+    if (path === "/credit-notes" && req.method === "POST") {
+      const body = await req.json();
+      const payload = buildInvoicePayload({ ...body, settings: await loadSettings() });
+      const created = await lexware().createCreditNote(payload, body.precedingId);
+      return json({ id: created.id, ok: true });
+    }
+
     if (path === "/invoices" && req.method === "GET") {
       const p = Object.fromEntries(url.searchParams);
       return json(await lexware().searchInvoices(p));
