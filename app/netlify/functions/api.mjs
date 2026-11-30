@@ -73,11 +73,11 @@ export async function handle(req, { lexwareFactory } = {}) {
     const det = path.match(/^\/(invoices|credit-notes)\/([\w-]+)$/);
     if (det && req.method === "GET") return json(await lexware().invoiceDetails(det[2], det[1]));
 
-    const pdf = path.match(/^\/invoices\/([\w-]+)\/pdf$/);
+    const pdf = path.match(/^\/(invoices|credit-notes)\/([\w-]+)\/pdf$/);
     if (pdf && req.method === "GET") {
-      const data = await lexware().invoicePdf(pdf[1]);
+      const data = await lexware().invoicePdf(pdf[2], pdf[1]);
       return new Response(data, { headers: { "Content-Type": "application/pdf",
-        "Content-Disposition": `attachment; filename="Rechnung_${pdf[1]}.pdf"`, "Cache-Control": "no-store" } });
+        "Content-Disposition": `attachment; filename="Beleg_${pdf[2]}.pdf"`, "Cache-Control": "no-store" } });
     }
 
     return json({ error: "Unbekannte Adresse" }, 404);

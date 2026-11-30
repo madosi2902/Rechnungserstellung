@@ -120,13 +120,13 @@ export function createLexware({ apiKey, baseUrl = "https://api.lexware.io", fetc
                positionen: (v.lineItems || []).map((l) => ({ name: l.name, menge: l.quantity })) };
     },
 
-    async invoicePdf(id) {
+    async invoicePdf(id, kind = "invoices") {
       try {
-        return await (await call("GET", `/v1/invoices/${id}/file`, { accept: "application/pdf" })).arrayBuffer();
+        return await (await call("GET", `/v1/${kind}/${id}/file`, { accept: "application/pdf" })).arrayBuffer();
       } catch (e) {
         if (![404, 405].includes(e.status)) throw e;
       }
-      const doc = await (await call("GET", `/v1/invoices/${id}/document`)).json();
+      const doc = await (await call("GET", `/v1/${kind}/${id}/document`)).json();
       if (!doc.documentFileId) throw new LexwareError("Lexware hat kein PDF geliefert", 502);
       return (await call("GET", `/v1/files/${doc.documentFileId}`, { accept: "application/pdf" })).arrayBuffer();
     },
