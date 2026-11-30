@@ -1,4 +1,5 @@
 import { formatDateDE, groupByCustomer, parseTimesheet, toLineItems } from "./timesheet.js";
+import { assignNames, deletePayer, familySuggestions, lastName, migrate, recipientOf, unassignName } from "./payers.js";
 
 // ---------------------------------------------------------------- Hilfsmittel
 const $view = document.getElementById("view");
@@ -78,12 +79,13 @@ const state = {
 };
 
 async function ensureSettings() {
-  if (!state.settings) state.settings = await api("/settings");
+  if (!state.settings) state.settings = migrate(await api("/settings"));
   return state.settings;
 }
 async function saveSettings(patch) {
-  state.settings = await api("/settings", { method: "PUT", body: { ...state.settings, ...patch } });
+  state.settings = migrate(await api("/settings", { method: "PUT", body: { ...state.settings, ...patch } }));
 }
+const sv = (next) => saveSettings({ payers: next.payers, mappings: next.mappings, dismissed: next.dismissed });
 
 // ---------------------------------------------------------------------- Login
 async function showLogin() {
@@ -114,7 +116,8 @@ async function showLogin() {
 // --------------------------------------------------------------------- Import
 function currentGroups() {
   const { entries } = state.sheet;
-  return groupByCustomer(entries, { von: state.von, bis: state.bis, mappings: state.settings.mappings });
+  const { mappings, payers } = state.settings;
+  return groupByCustomer(entries, { von: state.von, bis: state.bis, mappings, payers });
 }
 
 function renderImport() {
@@ -147,8 +150,9 @@ function renderImport() {
       h("div", { class: "grid2", style: "margin-top:12px" },
         h("div", {}, h("label", {}, "Leistung von"), dateInput("von")),
         h("div", {}, h("label", {}, "bis"), dateInput("bis")))),
-    unmatched ? h("div", { class: "msg warn" },
-      `${unmatched} Empfänger noch ohne Lexware-Kontakt. Antippen zum Zuordnen – sonst wird der Name aus der Liste als neue Adresse verwendet. Die Zuordnung wird gespeichert und beim nächsten Mal automatisch genutzt.`) : "",
+    suggestionsCard(groups),
+    unmatched ? h("p", { class: "muted small" },
+      `${unmatched} Rechnungen ohne Lexware-Kontakt – dort wird der angezeigte Name als neue Adresse verwendet. Antippen, um Zahler festzulegen, zusammenzuführen oder umzubenennen.`) : "",
     h("div", { class: "card" },
       h("div", { class: "row" },
         h("h2", { class: "grow" }, `${groups.length} Rechnungen`),
@@ -162,7 +166,8 @@ function renderImport() {
           h("div", { class: "name" }, g.kunde),
           h("div", { class: "muted small" }, `${g.entries.length} Einheiten · ${formatDateDE(g.von)}–${formatDateDE(g.bis)}`,
             g.namen.length > 1 || g.namen[0] !== g.kunde ? ` · ${g.namen.join(", ")}` : ""),
-          h("span", { class: `chip ${g.contactId ? "ok" : "warn"}` }, g.contactId ? "Lexware-Kontakt" : "Neue Adresse")),
+          h("span", { class: `chip ${g.contactId ? "ok" : g.payerId ? "" : "warn"}` },
+            g.contactId ? "Lexware-Kontakt" : g.payerId ? "Gespeicherter Zahler" : "Neue Adresse")),
         h("div", { class: "amount" }, euro(g.summe)))))),
     h("div", { class: "sticky-action" },
       h("button", { class: "btn", disabled: !chosen.length, onclick: () => createDrafts(chosen) },
@@ -188,34 +193,144 @@ async function onFile(e) {
   }
 }
 
-function openGroup(g) {
-  openSheet(
-    h("h2", {}, g.kunde),
-    h("p", { class: "muted small" }, `${g.entries.length} Einheiten · ${euro(g.summe)}`),
-    h("div", {}, g.entries.map((e) => h("div", { class: "entry" },
-      h("div", { class: "grow" }, `${formatDateDE(e.datum)} · ${e.art} · ${e.minuten} Min.`,
-        g.namen.length > 1 ? h("div", { class: "muted small" }, e.kunde) : "",
-        e.notiz ? h("div", { class: "muted small" }, e.notiz) : ""),
-      h("div", { class: "amount" }, euro(e.betrag))))),
-    h("div", { style: "margin-top:14px" }),
-    g.namen.map((name) => h("button", { class: "btn secondary", style: "margin-bottom:8px",
-      onclick: () => pickContact(name) }, `„${name}“ Lexware-Kontakt zuordnen`)),
-    g.contactId ? h("button", { class: "btn secondary", style: "margin-bottom:8px", onclick: async () => {
-      const m = { ...state.settings.mappings };
-      g.namen.forEach((n) => delete m[n]);
-      await saveSettings({ mappings: m });
-      closeSheet(); renderImport();
-    } }, "Zuordnung entfernen") : "",
-    h("button", { class: "btn", onclick: closeSheet }, "Fertig"));
+function suggestionsCard(groups) {
+  const sugg = familySuggestions(groups, state.settings.dismissed || []);
+  if (!sugg.length) return "";
+  return h("div", { class: "card" },
+    h("h2", {}, "Familien erkannt"),
+    h("p", { class: "muted small", style: "margin-top:0" },
+      "Gleicher Nachname – sollen diese Spieler über einen Zahler (z. B. Vater oder Mutter) abgerechnet werden?"),
+    h("ul", { class: "list" }, sugg.map((sg) => h("li", { class: "item" },
+      h("div", { class: "grow" }, h("div", { class: "name" }, sg.nachname),
+        h("div", { class: "muted small" }, sg.namen.join(" · "))),
+      h("div", { class: "center" },
+        h("button", { class: "btn small", onclick: () => openMerge(sg.groups, `Familie ${sg.nachname}`) }, "Zusammenführen"),
+        h("button", { class: "btn small secondary", style: "margin-top:4px", onclick: async () => {
+          await saveSettings({ dismissed: [...(state.settings.dismissed || []), sg.nachname.toLocaleLowerCase("de")] });
+          renderImport();
+        } }, "Nein"))))));
 }
 
-async function pickContact(name) {
-  const search = h("input", { type: "search", placeholder: "Kontakt suchen …", value: name.split(" ").at(-1) });
+/** Detailansicht einer Rechnung: Zahler, Spieler, Einheiten. */
+function openGroup(g) {
+  const p = g.payer;
+  openSheet(
+    h("h2", {}, g.kunde),
+    h("p", { class: "muted small", style: "margin-top:0" },
+      `${g.entries.length} Einheiten · ${euro(g.summe)} · Spieler: ${g.namen.join(", ")}`),
+    h("div", { class: "card", style: "margin:12px 0" },
+      h("div", { class: "muted small" }, "Rechnung geht an"),
+      h("div", { class: "name", style: "font-size:18px" }, g.kunde),
+      h("div", { class: "muted small" }, p?.contactId ? `Lexware-Kontakt: ${p.contactName || p.name}`
+        : p?.street ? `${p.street}, ${p.zip || ""} ${p.city || ""}` : "Noch keine Adresse – neuer Kontakt in Lexware"),
+      h("div", { class: "grid2", style: "margin-top:12px" },
+        h("button", { class: "btn small", onclick: () => editPayer(g) }, "Zahler bearbeiten"),
+        h("button", { class: "btn small secondary", onclick: () => openMerge([g], g.payerId ? g.kunde : "") }, "Zusammenführen"))),
+    g.payerId && g.namen.length > 1 ? h("div", {}, h("label", {}, "Spieler auf dieser Rechnung"),
+      g.namen.map((n) => h("div", { class: "entry" }, h("div", { class: "grow" }, n),
+        h("button", { class: "btn small secondary", onclick: async () => {
+          await sv(unassignName(state.settings, n)); closeSheet(); toast(`„${n}“ abgetrennt`); renderImport();
+        } }, "Abtrennen")))) : "",
+    h("details", { style: "margin-top:12px" }, h("summary", {}, "Einheiten anzeigen"),
+      g.entries.map((e) => h("div", { class: "entry" },
+        h("div", { class: "grow" }, `${formatDateDE(e.datum)} · ${e.art} · ${e.minuten} Min.`,
+          g.namen.length > 1 ? h("div", { class: "muted small" }, e.kunde) : "",
+          e.notiz ? h("div", { class: "muted small" }, e.notiz) : ""),
+        h("div", { class: "amount" }, euro(e.betrag))))),
+    h("button", { class: "btn", style: "margin-top:14px", onclick: closeSheet }, "Fertig"));
+}
+
+/** Mehrere Rechnungen zu einem Zahler zusammenführen. */
+function openMerge(preselected, suggestedName = "") {
+  const groups = currentGroups();
+  const pre = new Set(preselected.map((g) => g.key));
+  const ln = lastName(preselected[0]?.kunde || "")?.toLocaleLowerCase("de");
+  const sorted = [...groups].sort((a, b) => {
+    const score = (g) => (pre.has(g.key) ? 0 : ln && lastName(g.kunde)?.toLocaleLowerCase("de") === ln ? 1 : 2);
+    return score(a) - score(b) || a.kunde.localeCompare(b.kunde, "de");
+  });
+  const existing = preselected.find((g) => g.payerId);
+  const name = h("input", { value: existing?.kunde || suggestedName, placeholder: "z. B. Richard Wagner",
+                            autocomplete: "off" });
+  const boxes = sorted.map((g) => ({ g, box: h("input", { type: "checkbox", checked: pre.has(g.key) }) }));
+  openSheet(
+    h("h2", {}, "Zusammenführen"),
+    h("div", { class: "field" }, h("label", {}, "Wer bezahlt? (Name auf der Rechnung)"), name),
+    h("label", {}, "Diese Spieler kommen auf die Rechnung:"),
+    h("div", { style: "max-height:42vh;overflow:auto" }, boxes.map(({ g, box }) => h("label", { class: "entry", style: "align-items:center;color:var(--text)" },
+      box, h("div", { class: "grow" }, g.kunde, g.namen.length > 1 || g.namen[0] !== g.kunde
+        ? h("div", { class: "muted small" }, g.namen.join(", ")) : ""),
+      h("div", { class: "amount" }, euro(g.summe))))),
+    h("button", { class: "btn", style: "margin-top:14px", onclick: async () => {
+      const chosen = boxes.filter((b) => b.box.checked).map((b) => b.g);
+      const n = name.value.trim();
+      if (!n) { name.focus(); toast("Bitte den Namen des Zahlers eingeben"); return; }
+      if (!chosen.length) { toast("Bitte mindestens einen Spieler auswählen"); return; }
+      const target = chosen.find((g) => g.payerId);
+      const { settings } = assignNames(state.settings, chosen.flatMap((g) => g.namen),
+        { payerId: target?.payerId, payer: { name: n } });
+      await sv(settings);
+      closeSheet(); toast(`${chosen.flatMap((g) => g.namen).length} Spieler → ${n} gespeichert`); renderImport();
+    } }, "Speichern"),
+    h("button", { class: "btn secondary", style: "margin-top:8px", onclick: closeSheet }, "Abbrechen"));
+  if (!existing) { name.focus(); name.select(); }
+}
+
+/** Zahler anlegen/bearbeiten: Name, Adresse oder Lexware-Kontakt. */
+function editPayer(g, { onDone = renderImport } = {}) {
+  const p = g.payer || {};
+  const f = (k, label, attrs = {}) => {
+    const el = h("input", { value: p[k] || "", ...attrs });
+    return [el, h("div", { class: "field" }, h("label", {}, label), el)];
+  };
+  const [name, nameF] = f("name", "Name auf der Rechnung", { value: g.kunde, placeholder: "z. B. Dr. Tore Zantop" });
+  const [street, streetF] = f("street", "Straße und Hausnummer", { autocomplete: "street-address" });
+  const [zip, zipF] = f("zip", "PLZ", { inputmode: "numeric", autocomplete: "postal-code" });
+  const [city, cityF] = f("city", "Ort", { autocomplete: "address-level2" });
+  let contact = p.contactId ? { id: p.contactId, name: p.contactName || p.name } : null;
+  const contactBox = h("div");
+  const drawContact = () => contactBox.replaceChildren(contact
+    ? h("div", { class: "entry", style: "align-items:center" },
+        h("div", { class: "grow" }, h("div", { class: "name" }, contact.name), h("span", { class: "chip ok" }, "Lexware-Kontakt – Adresse kommt aus Lexware")),
+        h("button", { class: "btn small secondary", onclick: () => { contact = null; drawContact(); } }, "Lösen"))
+    : h("button", { class: "btn secondary", onclick: () => searchContact(name.value, (c) => { contact = c; reopen(); }) },
+        "Mit Lexware-Kontakt verknüpfen"));
+  const save = async () => {
+    const n = name.value.trim();
+    if (!n) { toast("Bitte einen Namen eingeben"); return; }
+    const payer = { name: n, street: street.value.trim(), zip: zip.value.trim(), city: city.value.trim(),
+                    contactId: contact?.id || "", contactName: contact?.name || "" };
+    const { settings } = assignNames(state.settings, g.namen, { payerId: g.payerId, payer });
+    await sv(settings);
+    closeSheet(); toast(`Gespeichert: ${n}`); onDone();
+  };
+  const form = [
+    h("h2", {}, "Zahler bearbeiten"),
+    h("p", { class: "muted small", style: "margin-top:0" }, `Für: ${g.namen.join(", ")}`),
+    nameF,
+    h("label", {}, "Lexware-Kontakt"), contactBox,
+    h("p", { class: "muted small" }, "Ohne Lexware-Kontakt wird mit dieser Adresse ein neuer Empfänger angelegt:"),
+    streetF, h("div", { class: "grid2" }, zipF, cityF),
+    h("button", { class: "btn", onclick: save }, "Speichern"),
+    g.payerId ? h("button", { class: "btn secondary", style: "margin-top:8px", onclick: async () => {
+      await sv(deletePayer(state.settings, g.payerId)); closeSheet(); toast("Zahler gelöscht"); onDone();
+    } }, "Zahler löschen (Spieler wieder einzeln)") : "",
+    h("button", { class: "btn secondary", style: "margin-top:8px", onclick: closeSheet }, "Abbrechen"),
+  ];
+  const reopen = () => { openSheet(...form); drawContact(); };
+  reopen();
+}
+
+/** Lexware-Kontakt suchen; ruft onPick({id, name}) auf. */
+function searchContact(initial, onPick) {
+  const search = h("input", { type: "search", placeholder: "Name, Kundennummer oder E-Mail", value: lastName(initial) || initial || "" });
   const list = h("div");
-  openSheet(h("h2", {}, `Empfänger für „${name}“`),
-    h("p", { class: "muted small" }, "Name (ab 3 Buchstaben), Kundennummer oder E-Mail suchen. Mehrere Spieler mit demselben Kontakt (z. B. Geschwister) kommen auf eine Rechnung."),
+  const card = $sheet.firstElementChild;
+  const back = [...card.childNodes];
+  const restore = () => card.replaceChildren(...back);
+  card.replaceChildren(h("h2", {}, "Lexware-Kontakt suchen"),
     h("div", { class: "field" }, search), list,
-    h("button", { class: "btn secondary", style: "margin-top:12px", onclick: closeSheet }, "Abbrechen"));
+    h("button", { class: "btn secondary", style: "margin-top:12px", onclick: restore }, "Zurück"));
   let seq = 0, timer;
   const draw = async () => {
     const q = search.value.trim();
@@ -229,14 +344,13 @@ async function pickContact(name) {
     try { hits = await api(`/contacts?q=${encodeURIComponent(q)}`); }
     catch (ex) { if (my === seq) list.replaceChildren(h("div", { class: "msg err" }, ex.message)); return; }
     if (my !== seq) return;
-    list.replaceChildren(...(hits.length ? hits.map((c) => h("button", { class: "pick", onclick: async () => {
-      await saveSettings({ mappings: { ...state.settings.mappings, [name]: { contactId: c.id, name: c.name } } });
-      closeSheet(); toast(`„${name}“ → ${c.name} gespeichert`); renderImport();
-    } }, h("div", { class: "name" }, c.name),
+    list.replaceChildren(...(hits.length ? hits.map((c) => h("button", { class: "pick", onclick: () => { restore(); onPick(c); } },
+      h("div", { class: "name" }, c.name),
       h("div", { class: "muted small" }, [c.number && `Kd.-Nr. ${c.number}`, c.email].filter(Boolean).join(" · ")))) :
-      [h("p", { class: "muted center" }, "Kein Kontakt gefunden. Anderen Teil des Namens versuchen oder Kontakt in Lexware anlegen.")]));
+      [h("p", { class: "muted center" }, "Kein Kontakt gefunden. Ohne Verknüpfung wird mit Name und Adresse ein neuer Kontakt angelegt.")]));
   };
   search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(draw, 350); });
+  search.focus();
   draw();
 }
 
@@ -252,7 +366,7 @@ async function createDrafts(groups) {
     label.textContent = `${i + 1} von ${groups.length}: ${g.kunde}`;
     try {
       const r = await api("/invoices", { method: "POST", body: {
-        recipient: g.contactId ? { contactId: g.contactId } : { name: g.kunde },
+        recipient: recipientOf(g),
         lineItems: toLineItems(g, { taxMode: s.taxMode, taxRate: s.taxRate }), von: g.von, bis: g.bis } });
       results.push({ g, ok: true, id: r.id });
     } catch (ex) {
@@ -388,7 +502,9 @@ async function renderEinstellungen() {
   const title = h("input", { value: s.title });
   const intro = h("textarea", { value: s.intro });
   const remark = h("textarea", { value: s.remark });
-  const maps = Object.entries(s.mappings || {});
+  const payerList = Object.entries(s.payers || {}).map(([id, p]) => ({ id, ...p,
+    namen: Object.entries(s.mappings || {}).filter(([, v]) => v === id).map(([n]) => n) }))
+    .sort((a, b) => a.name.localeCompare(b.name, "de"));
   $view.replaceChildren(
     h("form", { class: "card", onsubmit: async (e) => {
       e.preventDefault();
@@ -404,13 +520,14 @@ async function renderEinstellungen() {
       h("div", { class: "field" }, h("label", {}, "Schlusstext"), remark),
       h("button", { class: "btn" }, "Speichern")),
     h("div", { class: "card" },
-      h("h2", {}, `Gespeicherte Zuordnungen (${maps.length})`),
-      maps.length ? h("ul", { class: "list" }, maps.map(([name, m]) => h("li", { class: "item" },
-        h("div", { class: "grow" }, h("div", { class: "name" }, name), h("div", { class: "muted small" }, `→ ${m.name}`)),
-        h("button", { class: "btn small secondary", onclick: async () => {
-          const next = { ...state.settings.mappings }; delete next[name];
-          await saveSettings({ mappings: next }); renderEinstellungen();
-        } }, "Entfernen")))) : h("p", { class: "muted small" }, "Noch keine. Beim Import Empfänger antippen, um sie zuzuordnen.")),
+      h("h2", {}, `Rechnungsempfänger (${payerList.length})`),
+      payerList.length ? h("ul", { class: "list" }, payerList.map((p) => h("li", { class: "item" },
+        h("button", { class: "grow pick", style: "border:0;padding:0", onclick: () =>
+          editPayer({ payerId: p.id, payer: p, kunde: p.name, namen: p.namen }, { onDone: renderEinstellungen }) },
+          h("div", { class: "name" }, p.name),
+          h("div", { class: "muted small" }, p.namen.length ? `zahlt für: ${p.namen.join(", ")}` : "noch keine Spieler"),
+          h("span", { class: `chip ${p.contactId ? "ok" : ""}` }, p.contactId ? "Lexware-Kontakt" : p.street ? "mit Adresse" : "ohne Adresse")))))
+        : h("p", { class: "muted small" }, "Noch keine. Beim Import eine Rechnung antippen → „Zahler bearbeiten“ oder „Zusammenführen“.")),
     h("div", { class: "card" },
       h("button", { class: "btn secondary", style: "margin-bottom:8px", onclick: async () => {
         try { const r = await api("/ping"); toast(`Verbunden ✓ ${r.customers ?? ""} Kunden in Lexware`, 4000); }

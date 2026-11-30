@@ -9,7 +9,9 @@ export const DEFAULT_SETTINGS = {
   title: "Rechnung",
   intro: "Vielen Dank für Ihr Training. Wir berechnen Ihnen folgende Einheiten:",
   remark: "Bitte überweisen Sie den Betrag innerhalb von 14 Tagen. Sportliche Grüße!",
-  mappings: {},              // "Name aus Liste" -> { contactId, name }
+  payers: {},                // Rechnungsempfänger: id -> { name, contactId?, street?, zip?, city? }
+  mappings: {},              // "Name aus Liste" -> payerId
+  dismissed: [],             // abgelehnte Familien-Vorschläge (Nachnamen)
 };
 
 async function blobStore() {

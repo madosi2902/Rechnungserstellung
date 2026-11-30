@@ -76,3 +76,5 @@ input[type=checkbox] { width: 22px; height: 22px; flex: none; accent-color: var(
 .pick { width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--line);
   padding: 12px 4px; color: var(--text); }
 .center { text-align: center; }
+details summary { cursor: pointer; color: var(--accent); font-weight: 600; padding: 8px 0; }
+.item .center .btn.small { display: block; width: 100%; }

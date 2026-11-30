@@ -117,7 +117,10 @@ export function buildInvoicePayload({ recipient, lineItems, von, bis, settings, 
   if (!lineItems?.length) throw new LexwareError("Rechnung ohne Positionen", 400);
   const address = recipient?.contactId
     ? { contactId: recipient.contactId }
-    : { name: String(recipient?.name || "").slice(0, 200), countryCode: "DE" };
+    : Object.fromEntries(Object.entries({
+        name: String(recipient?.name || "").trim().slice(0, 200),
+        street: recipient?.street?.trim(), zip: recipient?.zip?.trim(), city: recipient?.city?.trim(),
+        countryCode: "DE" }).filter(([, v]) => v));
   if (!address.contactId && !address.name) throw new LexwareError("Rechnungsempfänger fehlt", 400);
   const shipping = von && bis && von !== bis
     ? { shippingType: "serviceperiod", shippingDate: lexDate(von), shippingEndDate: lexDate(bis) }

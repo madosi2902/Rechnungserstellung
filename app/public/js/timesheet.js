@@ -125,20 +125,23 @@ export const round2 = (n) => Math.round(n * 100) / 100;
 
 /**
  * Gruppiert Einträge zu Rechnungen – eine pro Rechnungsempfänger.
- * mappings: { "Leo Piccolo": {contactId, name} } ordnet Namen einem Lexware-Kontakt zu;
- * mehrere Namen (z. B. Geschwister) mit demselben Kontakt landen auf einer Rechnung.
+ * mappings: { "Name aus Liste": payerId } mit payers: { payerId: { name, contactId, ... } }.
+ * Mehrere Namen (z. B. Geschwister) mit demselben Empfänger landen auf einer Rechnung.
+ * Ältere Form { "Name": { contactId, name } } wird ebenfalls verstanden.
  * Ohne Zuordnung wird der Name aus der Liste als Empfänger verwendet.
  */
-export function groupByCustomer(entries, { von, bis, mappings = {} } = {}) {
+export function groupByCustomer(entries, { von, bis, mappings = {}, payers = {} } = {}) {
   const groups = new Map();
   for (const e of entries) {
     if (von && e.datum < von) continue;
     if (bis && e.datum > bis) continue;
     const m = mappings[e.kunde];
-    const key = m?.contactId ? `c:${m.contactId}` : `n:${e.kunde}`;
+    const payerId = typeof m === "string" && payers[m] ? m : null;
+    const payer = payerId ? payers[payerId] : (m?.contactId ? { name: m.name, contactId: m.contactId } : null);
+    const key = payerId ? `p:${payerId}` : payer ? `c:${payer.contactId}` : `n:${e.kunde}`;
     if (!groups.has(key)) {
-      groups.set(key, { key, kunde: m?.name || e.kunde, contactId: m?.contactId || null,
-                        namen: new Set(), entries: [] });
+      groups.set(key, { key, kunde: payer?.name || e.kunde, contactId: payer?.contactId || null,
+                        payerId, payer, namen: new Set(), entries: [] });
     }
     const g = groups.get(key);
     g.namen.add(e.kunde);
