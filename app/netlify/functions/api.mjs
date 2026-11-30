@@ -9,8 +9,6 @@ const json = (data, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json",
                                                            "Cache-Control": "no-store" } });
 
-let contactCache = { at: 0, data: null };
-
 export async function handle(req, { lexwareFactory } = {}) {
   const url = new URL(req.url);
   const path = url.pathname.replace(/^\/api/, "") || "/";
@@ -43,12 +41,10 @@ export async function handle(req, { lexwareFactory } = {}) {
     }
 
     if (path === "/contacts" && req.method === "GET") {
-      const fresh = url.searchParams.get("fresh") === "1";
-      if (fresh || !contactCache.data || Date.now() - contactCache.at > 5 * 60e3) {
-        contactCache = { at: Date.now(), data: await lexware().listCustomers() };
-      }
-      return json(contactCache.data);
+      return json(await lexware().searchCustomers(url.searchParams.get("q")));
     }
+
+    if (path === "/ping" && req.method === "GET") return json(await lexware().ping());
 
     if (path === "/invoices" && req.method === "POST") {
       const body = await req.json();

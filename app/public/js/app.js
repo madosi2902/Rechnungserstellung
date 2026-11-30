@@ -70,7 +70,6 @@ async function saveOrShare(blob, filename) {
 const state = {
   tab: "import",
   settings: null,
-  contacts: null,
   sheet: null,      // geparste Stundenliste
   fileName: "",
   von: "", bis: "",
@@ -81,10 +80,6 @@ const state = {
 async function ensureSettings() {
   if (!state.settings) state.settings = await api("/settings");
   return state.settings;
-}
-async function ensureContacts(fresh = false) {
-  if (!state.contacts || fresh) state.contacts = await api(`/contacts${fresh ? "?fresh=1" : ""}`);
-  return state.contacts;
 }
 async function saveSettings(patch) {
   state.settings = await api("/settings", { method: "PUT", body: { ...state.settings, ...patch } });
@@ -188,7 +183,6 @@ async function onFile(e) {
     state.excluded.clear();
     await ensureSettings();
     renderImport();
-    ensureContacts().catch((ex) => toast(`Lexware-Kontakte nicht geladen: ${ex.message}`, 5000));
   } catch (ex) {
     $view.prepend(h("div", { class: "msg err" }, ex.message));
   }
@@ -217,25 +211,32 @@ function openGroup(g) {
 
 async function pickContact(name) {
   const search = h("input", { type: "search", placeholder: "Kontakt suchen …", value: name.split(" ").at(-1) });
-  const list = h("div", {}, h("p", { class: "muted center" }, "Lade Lexware-Kontakte …"));
+  const list = h("div");
   openSheet(h("h2", {}, `Empfänger für „${name}“`),
-    h("p", { class: "muted small" }, "Mehrere Spieler (z. B. Geschwister) mit demselben Kontakt kommen auf eine Rechnung."),
+    h("p", { class: "muted small" }, "Name (ab 3 Buchstaben), Kundennummer oder E-Mail suchen. Mehrere Spieler mit demselben Kontakt (z. B. Geschwister) kommen auf eine Rechnung."),
     h("div", { class: "field" }, search), list,
     h("button", { class: "btn secondary", style: "margin-top:12px", onclick: closeSheet }, "Abbrechen"));
-  let contacts;
-  try { contacts = await ensureContacts(); }
-  catch (ex) { list.replaceChildren(h("div", { class: "msg err" }, ex.message)); return; }
-  const draw = () => {
-    const q = search.value.trim().toLowerCase();
-    const hits = contacts.filter((c) => !q || `${c.name} ${c.number ?? ""} ${c.email ?? ""}`.toLowerCase().includes(q)).slice(0, 40);
+  let seq = 0, timer;
+  const draw = async () => {
+    const q = search.value.trim();
+    const my = ++seq;
+    if (q.length < 3 && !/^\d+$/.test(q)) {
+      list.replaceChildren(h("p", { class: "muted center" }, "Mindestens 3 Zeichen eingeben."));
+      return;
+    }
+    list.replaceChildren(h("p", { class: "muted center" }, "Suche in Lexware …"));
+    let hits;
+    try { hits = await api(`/contacts?q=${encodeURIComponent(q)}`); }
+    catch (ex) { if (my === seq) list.replaceChildren(h("div", { class: "msg err" }, ex.message)); return; }
+    if (my !== seq) return;
     list.replaceChildren(...(hits.length ? hits.map((c) => h("button", { class: "pick", onclick: async () => {
       await saveSettings({ mappings: { ...state.settings.mappings, [name]: { contactId: c.id, name: c.name } } });
       closeSheet(); toast(`„${name}“ → ${c.name} gespeichert`); renderImport();
     } }, h("div", { class: "name" }, c.name),
       h("div", { class: "muted small" }, [c.number && `Kd.-Nr. ${c.number}`, c.email].filter(Boolean).join(" · ")))) :
-      [h("p", { class: "muted center" }, "Kein Kontakt gefunden. Ggf. zuerst in Lexware anlegen.")]));
+      [h("p", { class: "muted center" }, "Kein Kontakt gefunden. Anderen Teil des Namens versuchen oder Kontakt in Lexware anlegen.")]));
   };
-  search.addEventListener("input", draw);
+  search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(draw, 350); });
   draw();
 }
 
@@ -412,7 +413,7 @@ async function renderEinstellungen() {
         } }, "Entfernen")))) : h("p", { class: "muted small" }, "Noch keine. Beim Import Empfänger antippen, um sie zuzuordnen.")),
     h("div", { class: "card" },
       h("button", { class: "btn secondary", style: "margin-bottom:8px", onclick: async () => {
-        try { await ensureContacts(true); toast(`${state.contacts.length} Kontakte aus Lexware geladen`); }
+        try { const r = await api("/ping"); toast(`Verbunden ✓ ${r.customers ?? ""} Kunden in Lexware`, 4000); }
         catch (ex) { toast(ex.message, 4000); } } }, "Verbindung zu Lexware testen"),
       h("button", { class: "btn secondary", onclick: () => { store.set("token", null); showLogin(); } }, "Abmelden")));
 }

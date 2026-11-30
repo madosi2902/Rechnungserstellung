@@ -19,7 +19,12 @@ export function fakeLexwareFetch() {
     calls.push({ method: init.method, path: u.pathname, params: Object.fromEntries(u.searchParams), body,
                  auth: init.headers.Authorization });
     const ok = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
-    if (u.pathname === "/v1/contacts") return ok({ content: contacts, last: true, totalPages: 1 });
+    if (u.pathname === "/v1/contacts") {
+      const name = u.searchParams.get("name")?.toLowerCase(), number = u.searchParams.get("number");
+      const hits = contacts.filter((c) => (!name || JSON.stringify(c).toLowerCase().includes(name))
+        && (!number || String(c.roles.customer.number) === number));
+      return ok({ content: hits, last: true, totalPages: 1, totalElements: contacts.length });
+    }
     if (u.pathname === "/v1/invoices" && init.method === "POST") {
       if (!body.address?.contactId && !body.address?.name) return ok({ message: "address missing" }, 400);
       return ok({ id: `new-${calls.length}` }, 201);

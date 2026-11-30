@@ -105,9 +105,13 @@ test("API: Login, Kontakte, Entwurf anlegen, Suche, PDF", async () => {
   const { token } = await (await call("/login", { method: "POST", body: { password: "geheim-123" } })).json();
   assert.ok(token);
 
-  const contacts = await (await call("/contacts?fresh=1", { token })).json();
-  assert.deepEqual(contacts.map((c) => c.name), ["Familie Wagner", "Finn Zantop", "TC Grün-Weiß e.V."]);
-  assert.equal(contacts[1].email, "finn@example.com");
+  const contacts = await (await call("/contacts?q=zantop", { token })).json();
+  assert.deepEqual(contacts.map((c) => c.name), ["Finn Zantop"]);
+  assert.equal(contacts[0].email, "finn@example.com");
+  assert.equal(fake.calls.at(-1).params.name, "zantop");
+  assert.deepEqual((await (await call("/contacts?q=10003", { token })).json()).map((c) => c.name), ["TC Grün-Weiß e.V."]);
+  assert.deepEqual(await (await call("/contacts?q=ab", { token })).json(), [], "unter 3 Zeichen: keine Anfrage");
+  assert.deepEqual(await (await call("/ping", { token })).json(), { customers: 3 });
 
   const s = await (await call("/settings", { method: "PUT", token, body: { taxMode: "vatfree",
     mappings: { "Ben Beispiel": { contactId: "c-wagner", name: "Familie Wagner" } } } })).json();

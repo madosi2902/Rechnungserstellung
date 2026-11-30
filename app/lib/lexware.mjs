@@ -46,19 +46,26 @@ export function createLexware({ apiKey, baseUrl = "https://api.lexware.io", fetc
   const contactName = (c) => c.company?.name
     || [c.person?.firstName, c.person?.lastName].filter(Boolean).join(" ") || "(ohne Namen)";
 
+  const toContact = (c) => ({ id: c.id, name: contactName(c), number: c.roles?.customer?.number ?? null,
+    email: c.emailAddresses?.business?.[0] || c.emailAddresses?.private?.[0] || null });
+
   return {
-    async listCustomers() {
-      const out = [];
-      for (let page = 0; page < 50; page++) {
-        const data = await (await call("GET", "/v1/contacts",
-          { params: { customer: "true", page, size: 100 } })).json();
-        for (const c of data.content || []) {
-          out.push({ id: c.id, name: contactName(c), number: c.roles?.customer?.number ?? null,
-                     email: c.emailAddresses?.business?.[0] || c.emailAddresses?.private?.[0] || null });
-        }
-        if (data.last !== false || page + 1 >= (data.totalPages ?? 1)) break;
-      }
-      return out;
+    /** Sucht Kunden in Lexware: nach Name (ab 3 Zeichen), Kundennummer oder E-Mail. */
+    async searchCustomers(term) {
+      const q = String(term || "").trim();
+      const params = { customer: "true", page: 0, size: 50 };
+      if (/^\d+$/.test(q)) params.number = q;
+      else if (q.includes("@")) params.email = q;
+      else if (q.length >= 3) params.name = q;
+      else return [];
+      const data = await (await call("GET", "/v1/contacts", { params })).json();
+      return (data.content || []).map(toContact);
+    },
+
+    /** Verbindungstest: liefert die Anzahl der Kunden-Kontakte. */
+    async ping() {
+      const data = await (await call("GET", "/v1/contacts", { params: { customer: "true", page: 0, size: 1 } })).json();
+      return { customers: data.totalElements ?? null };
     },
 
     async createInvoice(payload, { finalize = false } = {}) {
