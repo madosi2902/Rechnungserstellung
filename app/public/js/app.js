@@ -469,7 +469,7 @@ async function runExport(von, bis, out) {
   const bar = h("div"), label = h("p", { class: "muted center" }, "Suche Rechnungen …");
   out.replaceChildren(h("div", { class: "card" }, h("div", { class: "progress" }, bar), label));
   try {
-    const list = await api(`/invoices?${new URLSearchParams({ von, bis, status: "open,paid,paidoff,voided" })}`);
+    const list = (await api(`/invoices?${new URLSearchParams({ von, bis })}`)).filter((v) => v.status !== "draft");
     if (!list.length) { out.replaceChildren(h("div", { class: "msg warn" }, "Keine Rechnungen im Zeitraum.")); return; }
     const { zipSync, strToU8 } = await import("./vendor/fflate.js");
     const files = {}, errors = [];

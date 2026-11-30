@@ -73,14 +73,20 @@ export function createLexware({ apiKey, baseUrl = "https://api.lexware.io", fetc
         { params: finalize ? { finalize: "true" } : undefined, body: payload })).json();
     },
 
-    async searchInvoices({ nummer, kunde, von, bis, status = "open,paid,paidoff,voided,draft" } = {}) {
+    async searchInvoices({ nummer, kunde, von, bis, status = "any" } = {}) {
+      // "#5485" oder "5485" -> "RE5485"
+      let nr = String(nummer || "").replace(/[#\s]/g, "");
+      if (/^\d+$/.test(nr)) nr = `RE${nr}`;
+      // Lexware ignoriert den Namensfilter der Belegliste – daher hier selbst filtern.
+      const needle = String(kunde || "").trim().toLocaleLowerCase("de");
       const out = [];
-      const maxPages = nummer || kunde || von || bis ? 20 : 1; // ohne Filter: nur die neuesten 100
+      const maxPages = nr || needle || von || bis ? 12 : 1; // ohne Filter: nur die neuesten
       for (let page = 0; page < maxPages; page++) {
         const data = await (await call("GET", "/v1/voucherlist", { params: {
-          voucherType: "invoice", voucherStatus: status, voucherNumber: nummer, contactName: kunde,
-          voucherDateFrom: von, voucherDateTo: bis, sort: "voucherDate,DESC", page, size: 100 } })).json();
-        out.push(...(data.content || []));
+          voucherType: "invoice", voucherStatus: status, voucherNumber: nr || undefined,
+          voucherDateFrom: von, voucherDateTo: bis, sort: "voucherDate,DESC", page, size: 250 } })).json();
+        out.push(...(data.content || []).filter((v) => !needle
+          || String(v.contactName || "").toLocaleLowerCase("de").includes(needle)));
         if (data.last !== false || page + 1 >= (data.totalPages ?? 1)) break;
       }
       return out.map((v) => ({ id: v.id, nummer: v.voucherNumber, datum: (v.voucherDate || "").slice(0, 10),

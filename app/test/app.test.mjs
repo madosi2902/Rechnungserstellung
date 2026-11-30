@@ -131,7 +131,8 @@ test("API: Login, Kontakte, Entwurf anlegen, Suche, PDF", async () => {
   assert.equal(post.body.taxConditions.taxType, "vatfree");
 
   const list = await (await call("/invoices?kunde=Wagner", { token })).json();
-  assert.deepEqual(list.map((v) => v.nummer), ["RE0101"]);
+  assert.deepEqual(list.map((v) => v.nummer), ["RE0101"], "Namensfilter greift");
+  assert.deepEqual((await (await call("/invoices?nummer=%230102", { token })).json()).map((v) => v.nummer), ["RE0102"], "#0102 -> RE0102");
   const pdf1 = await call("/invoices/i1/pdf", { token });
   assert.equal(pdf1.headers.get("content-type"), "application/pdf");
   assert.equal(await (await call("/invoices/i2/pdf", { token })).text(), "%PDF-1.4 i2"); // Fallback-Weg

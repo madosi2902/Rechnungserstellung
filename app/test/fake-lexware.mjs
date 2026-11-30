@@ -30,8 +30,9 @@ export function fakeLexwareFetch() {
       return ok({ id: `new-${calls.length}` }, 201);
     }
     if (u.pathname === "/v1/voucherlist") {
-      const name = u.searchParams.get("contactName");
-      return ok({ content: invoices.filter((v) => !name || v.contactName.includes(name)), last: true, totalPages: 1 });
+      // wie die echte API: contactName wird ignoriert, voucherNumber filtert
+      const nr = u.searchParams.get("voucherNumber");
+      return ok({ content: invoices.filter((v) => !nr || v.voucherNumber === nr), last: true, totalPages: 1 });
     }
     if (u.pathname === "/v1/invoices/i1/file") return new Response("%PDF-1.4 i1", { headers: { "Content-Type": "application/pdf" } });
     if (u.pathname === "/v1/invoices/i2/file") return ok({ message: "nf" }, 404);
