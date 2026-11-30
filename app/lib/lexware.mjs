@@ -33,10 +33,12 @@ export function createLexware({ apiKey, baseUrl = "https://api.lexware.io", fetc
       if (!res.ok) {
         let details;
         try { details = await res.json(); } catch { details = undefined; }
+        const fieldErrors = (details?.details || details?.IssueList || [])
+          .map((d) => [d.field || d.source, d.violation || d.message || d.i18nKey].filter(Boolean).join(": "))
+          .filter(Boolean).join("; ");
         const msg = { 401: "Lexware-API-Schlüssel ungültig oder abgelaufen",
-                      403: "Keine Berechtigung bei Lexware", 404: "Bei Lexware nicht gefunden",
-                      406: "PDF nicht verfügbar (Rechnung noch Entwurf?)" }[res.status]
-          || details?.message || "Anfrage an Lexware fehlgeschlagen";
+                      403: "Keine Berechtigung bei Lexware", 404: "Bei Lexware nicht gefunden" }[res.status]
+          || [details?.message || "Anfrage an Lexware fehlgeschlagen", fieldErrors].filter(Boolean).join(" – ");
         throw new LexwareError(msg, res.status, details);
       }
       return res;
@@ -71,6 +73,14 @@ export function createLexware({ apiKey, baseUrl = "https://api.lexware.io", fetc
     async createInvoice(payload, { finalize = false } = {}) {
       return (await call("POST", "/v1/invoices",
         { params: finalize ? { finalize: "true" } : undefined, body: payload })).json();
+    },
+
+    /** Legt einen Privatkunden-Kontakt an (z. B. für EU-Fernverkauf nötig). */
+    async createPersonContact({ firstName, lastName, street, zip, city, countryCode = "DE" }) {
+      return (await call("POST", "/v1/contacts", { body: {
+        version: 0, roles: { customer: {} },
+        person: { firstName: firstName || undefined, lastName },
+        addresses: { billing: [{ street, zip, city, countryCode }] } } })).json();
     },
 
     /** Gutschrift (z. B. Storno) zu einer bestehenden Rechnung – als Entwurf. */
