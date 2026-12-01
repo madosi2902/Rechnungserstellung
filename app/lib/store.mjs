@@ -23,7 +23,8 @@ export const DEFAULT_SETTINGS = {
 async function blobStore() {
   try {
     const { getStore } = await import("@netlify/blobs");
-    return getStore("rechnungs-app");
+    // "strong": nach dem Speichern immer den neuesten Stand lesen (sonst ~2 s veraltete Kopien)
+    return getStore({ name: "rechnungs-app", consistency: "strong" });
   } catch {
     return null;
   }
@@ -33,7 +34,7 @@ export async function loadSettings() {
   const store = await blobStore();
   let data = null;
   try {
-    data = store ? await store.get("settings", { type: "json" }) : memory.get("settings");
+    data = store ? await store.get("settings", { type: "json", consistency: "strong" }) : memory.get("settings");
   } catch {
     data = memory.get("settings");
   }
@@ -42,7 +43,8 @@ export async function loadSettings() {
 
 export async function saveSettings(settings) {
   // Mit dem gespeicherten Stand zusammenführen: fehlende Felder bleiben erhalten.
-  const clean = { ...(await loadSettings()), ...settings };
+  const current = await loadSettings();
+  const clean = { ...current, ...settings, rev: (Number(current.rev) || 0) + 1 };
   if (!["gross", "net", "vatfree"].includes(clean.taxMode)) clean.taxMode = "gross";
   if (![0, 7, 19].includes(Number(clean.taxRate))) clean.taxRate = 19;
   const store = await blobStore();

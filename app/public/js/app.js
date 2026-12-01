@@ -89,7 +89,9 @@ async function saveSettings(patch) {
 }
 // Änderungen an Zahlern immer auf dem neuesten Stand ausführen (andere Geräte könnten gespeichert haben).
 async function mutate(fn) {
-  const fresh = migrate(await api("/settings"));
+  let fresh = migrate(await api("/settings"));
+  // Falls der Server (noch) einen älteren Stand liefert als den, den wir schon haben: eigenen nehmen
+  if ((Number(fresh.rev) || 0) < (Number(state.settings?.rev) || 0)) fresh = state.settings;
   const next = fn(fresh);
   await saveSettings({ payers: next.payers, mappings: next.mappings, dismissed: next.dismissed });
 }

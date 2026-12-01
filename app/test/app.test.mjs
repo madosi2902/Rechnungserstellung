@@ -161,3 +161,11 @@ test("API: Lexware-Fehler werden verständlich weitergegeben", async () => {
   assert.equal(r.status, 400);
   assert.match((await r.json()).error, /empfänger/i);
 });
+
+test("Einstellungen: jede Speicherung erhöht die Version (Schutz vor veralteten Kopien)", async () => {
+  const { saveSettings, loadSettings } = await import("../lib/store.mjs");
+  const a = await saveSettings({ title: "A" });
+  const b = await saveSettings({ title: "B" });
+  assert.equal(b.rev, a.rev + 1);
+  assert.equal((await loadSettings()).rev, b.rev);
+});
