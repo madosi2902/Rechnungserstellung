@@ -132,7 +132,10 @@ export function createLexware({ apiKey, baseUrl = "https://api.lexware.io", fetc
                kunde: v.address?.name, land: v.address?.countryCode, brutto: v.totalPrice?.totalGrossAmount,
                netto: v.totalPrice?.totalNetAmount, ust: v.totalPrice?.totalTaxAmount,
                steuer: (v.taxAmounts || []).map((t) => ({ satz: t.taxRatePercentage, netto: t.netAmount, ust: t.taxAmount })),
-               positionen: (v.lineItems || []).map((l) => ({ name: l.name, menge: l.quantity })) };
+               adresse: v.address || null, titel: v.title || "", einleitung: v.introduction || "", bemerkung: v.remark || "",
+               positionen: (v.lineItems || []).map((l) => ({ name: l.name, beschreibung: l.description || "",
+                 menge: l.quantity, einheit: l.unitName, einzel: l.unitPrice?.grossAmount ?? l.unitPrice?.netAmount ?? null,
+                 satz: l.unitPrice?.taxRatePercentage ?? null, summe: l.lineItemAmount ?? null })) };
     },
 
     async invoicePdf(id, kind = "invoices") {
