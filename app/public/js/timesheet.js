@@ -290,7 +290,9 @@ export function toLineItems(group, { taxMode = "gross", taxRate = 19, zusatz = "
   const rate = taxMode === "vatfree" ? 0 : taxRate;
   const price = (b) => (taxMode === "vatfree" ? { currency: "EUR", netAmount: b, taxRatePercentage: 0 }
     : { currency: "EUR", [taxMode === "net" ? "netAmount" : "grossAmount"]: b, taxRatePercentage: rate });
-  const multi = group.namen.length > 1 || group.entries.some((e) => e.kunde !== group.kunde);
+  // „Spieler: …“ nur, wenn mehrere Spieler oder der Spieler nicht der Rechnungsempfänger selbst ist
+  const lc = (x) => String(x || "").toLocaleLowerCase("de");
+  const multi = group.namen.length > 1 || group.entries.some((e) => !lc(group.kunde).includes(lc(e.kunde)));
   if (sammeln) {
     const buckets = new Map();
     for (const e of group.entries) {

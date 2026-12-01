@@ -58,6 +58,14 @@ test("Liste ohne Kopfzeile: Datum, Zeitspanne und Name in freier Form", () => {
   ]);
 });
 
+test("Kein „Spieler:“-Zusatz, wenn der Spieler selbst der Empfänger ist", async () => {
+  const { assignNames } = await import("../public/js/payers.js");
+  const p = applyPrices(parseRows(csvToRows("Datum;von;bis;Name\n09.11.26;10.00;11.00;Julia Test")), undefined, "B");
+  const { settings } = assignNames({ payers: {}, mappings: {} }, ["Julia Test"], { payer: { name: "Frau Julia Test" } });
+  const [g] = groupByCustomer(p.entries, settings);
+  assert.equal(toLineItems(g, { sammeln: true })[0].description, "Einzelunterricht Kat. B á 60 Min am 09.11.");
+});
+
 test("Positionstext mit Uhrzeit und Zusatz", () => {
   const p = applyPrices(parseRows(csvToRows("Datum;von;bis;Name\n09.11.26;10.00;11.00;Anna Muster")), undefined, "B");
   const [g] = groupByCustomer(p.entries);
