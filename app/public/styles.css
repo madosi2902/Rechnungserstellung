@@ -78,3 +78,5 @@ input[type=checkbox] { width: 22px; height: 22px; flex: none; accent-color: var(
 .center { text-align: center; }
 details summary { cursor: pointer; color: var(--accent); font-weight: 600; padding: 8px 0; }
 .item .center .btn.small { display: block; width: 100%; }
+.grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.grid4 input { padding: 9px 8px; }

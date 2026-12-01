@@ -10,6 +10,19 @@ Handy (App)  ──Passwort──▶  Netlify-Funktion (/api)  ──API-Schlüs
 ```
 Der Lexware-Schlüssel liegt nur auf dem Server, nie auf dem Handy.
 
+## Welche Dateien gehen?
+
+PDF (mit Text, kein Foto/Scan), Excel (.xlsx/.xls/.ods), Word (.docx) und CSV. Die App erkennt
+Kopfzeilen wie *Datum / von / bis / Std / Name / Betrag* – oder ohne Kopfzeile anhand des Inhalts:
+
+- Datum steht nur in der ersten Zeile eines Tages → wird für die folgenden Zeilen übernommen (auch über Seitenumbrüche).
+- Uhrzeiten „10.00 / 11.00“, „10:00-11:00“, „15:00 - 16:00 Uhr“ → Dauer wird berechnet.
+- Mehrere Spieler: „Clara,Nicolas,Jonathan Gostian“, „Lisa u.Fabian Maierhofer“, „Paul Gruber,Maria Moroiu“.
+- **Ohne Beträge** (z. B. Trainer-Stundenlisten) rechnet die App mit der Preisliste nach Kategorie
+  A/B/C und Gruppengröße (Preis pro Person je 60 Min., brutto – Werte aus den Lexware-Artikeln).
+  Kategorie und Preise sind beim Import und unter Einstellungen änderbar.
+- Optionaler Zusatz auf jeder Position, z. B. „Trainer: Christoph Meister“.
+
 ## So funktioniert der Import
 
 1. Tennisbase-Export (CSV) in der App auswählen. Vorspann und „Gesamt“-Zeile werden erkannt,

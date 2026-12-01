@@ -71,3 +71,10 @@ test("Shop-Bestellung: eigenes Datum, Lieferung, eigene Texte", () => {
   assert.equal(p.title, "Rechnung");
   assert.throws(() => buildInvoicePayload({ recipient: { name: "x" }, lineItems: [{}], settings: {}, voucherDate: "22.11.2026" }), /datum/i);
 });
+
+test("Spielername = Name eines Zahlers -> landet auf dessen Rechnung", () => {
+  const { settings: s } = assignNames(base, ["Ben Beispiel"], { payer: { name: "Carla Muster" } });
+  const g = group(s).find((x) => x.kunde === "Carla Muster");
+  assert.deepEqual(g.namen.sort(), ["Ben Beispiel", "Carla Muster"]);
+  assert.equal(group(s).filter((x) => x.kunde === "Carla Muster").length, 1);
+});

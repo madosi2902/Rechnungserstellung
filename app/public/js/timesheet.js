@@ -89,18 +89,24 @@ function findHeader(rows) {
 function classify(cells, defaultYear) {
   const r = { texts: [] };
   const times = [];
+  const DATE_IN = /\b(\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.(?:\d{4}|\d{2})?)(?=\s|$|,)/;
+  const RANGE_IN = /\b([01]?\d|2[0-3])[.:]([0-5]\d)\s*(?:-|–|bis)\s*([01]?\d|2[0-3])[.:]([0-5]\d)(?:\s*uhr)?/i;
+  const TIME_IN = /\b([01]?\d|2[0-3])[.:]([0-5]\d)\s*uhr\b/i;
   for (const raw of cells) {
-    const c = String(raw ?? "").trim();
+    let c = String(raw ?? "").trim();
     if (!c) continue;
-    const d = parseDate(c, defaultYear);
-    if (d && !r.datum) { r.datum = d; continue; }
-    const rg = c.match(RANGE);
-    if (rg) { times.push(toMin(rg[1], rg[2]), toMin(rg[3], rg[4])); continue; }
     if (TIME.test(c)) { const m = c.match(TIME); times.push(toMin(m[1], m[2])); continue; }
     if (/€|eur\b/i.test(c) && parseNumber(c) != null) { r.betrag = parseNumber(c); continue; }
     const n = parseNumber(c);
-    if (n != null) { (r.zahlen ||= []).push(n); continue; }
-    if (/[A-Za-zÄÖÜäöüß]/.test(c)) r.texts.push(c);
+    if (n != null && !parseDate(c, defaultYear)) { (r.zahlen ||= []).push(n); continue; }
+    // Datum, Zeitspanne oder Uhrzeit auch innerhalb einer Zelle finden
+    const dm = !r.datum && c.match(DATE_IN);
+    if (dm) { const d = parseDate(dm[1], defaultYear); if (d) { r.datum = d; c = c.replace(dm[0], " "); } }
+    const rg = c.match(RANGE_IN);
+    if (rg) { times.push(toMin(rg[1], rg[2]), toMin(rg[3], rg[4])); c = c.replace(rg[0], " "); }
+    else { const tm = c.match(TIME_IN); if (tm) { times.push(toMin(tm[1], tm[2])); c = c.replace(tm[0], " "); } }
+    c = c.replace(/\s+/g, " ").replace(/^[\s,;:–-]+|[\s,;:–-]+$/g, "").trim();
+    if (/[A-Za-zÄÖÜäöüß]{2,}/.test(c) && !/^uhr$/i.test(c)) r.texts.push(c);
   }
   if (times.length >= 2) { r.von = times[0]; r.bis = times[1]; }
   return r;
@@ -202,20 +208,39 @@ export function parseTimesheet(text, opts) {
   return parseRows(csvToRows(text), opts);
 }
 
-/** Standard-Preise pro Person und Stunde nach Gruppengröße (in den Einstellungen änderbar). */
-export const DEFAULT_PRICES = { 1: 52, 2: 27, 3: 19, 4: 19 };
+export const round2 = (n) => Math.round(n * 100) / 100;
+
+/**
+ * Preise pro Person und 60 Minuten (brutto) nach Kategorie und Gruppengröße –
+ * aus den Lexware-Artikeln „Einzelunterricht/2er/3er/4er Training Kat. A/B/C“.
+ * In der App unter Einstellungen änderbar.
+ */
+export const DEFAULT_PRICES = {
+  A: { 1: 52, 2: 27, 3: 19, 4: 19 },
+  B: { 1: 45, 2: 25, 3: 17, 4: 13 },
+  C: { 1: 0, 2: 22, 3: 14, 4: 11 },
+};
+
+export const trainingLabel = (n, kat) =>
+  n === 1 ? `Einzelunterricht Kat. ${kat}` : `${Math.min(n, 9)}er Gruppentraining Kat. ${kat}`;
 
 /** Setzt Beträge für Einträge ohne Preis: Preis pro Person/Stunde je Gruppengröße × Dauer. */
-export function applyPrices(parsed, prices = DEFAULT_PRICES) {
-  const rate = (n) => Number(prices[n] ?? prices[Math.max(...Object.keys(prices).map(Number).filter((k) => k <= n))] ?? 0);
+export function applyPrices(parsed, table = DEFAULT_PRICES, kategorie = "B") {
+  const prices = table[kategorie] || DEFAULT_PRICES[kategorie] || {};
+  const sizes = Object.keys(prices).map(Number).sort((x, y) => x - y);
+  const rate = (n) => Number(prices[n] ?? prices[sizes.filter((k) => k <= n).at(-1)] ?? 0);
+  parsed.missingPrices = [];
   for (const e of parsed.entries) {
-    if (e.gruppe) e.betrag = round2(rate(e.gruppe) * (e.minuten || 60) / 60);
+    if (!e.gruppe) continue;
+    const r = rate(e.gruppe);
+    if (!r) parsed.missingPrices.push(e.gruppe);
+    e.betrag = round2(r * (e.minuten || 60) / 60);
+    e.art = trainingLabel(e.gruppe, kategorie);
   }
+  parsed.missingPrices = [...new Set(parsed.missingPrices)];
   parsed.sum = round2(parsed.entries.reduce((s, e) => s + (e.betrag || 0), 0));
   return parsed;
 }
-
-export const round2 = (n) => Math.round(n * 100) / 100;
 
 /**
  * Gruppiert Einträge zu Rechnungen – eine pro Rechnungsempfänger.
@@ -226,10 +251,12 @@ export const round2 = (n) => Math.round(n * 100) / 100;
  */
 export function groupByCustomer(entries, { von, bis, mappings = {}, payers = {} } = {}) {
   const groups = new Map();
+  // Name aus der Liste = Name eines gespeicherten Zahlers (z. B. Vater spielt selbst) -> gleicher Zahler
+  const byName = new Map(Object.entries(payers).map(([id, p]) => [String(p.name || "").toLocaleLowerCase("de"), id]));
   for (const e of entries) {
     if (von && e.datum < von) continue;
     if (bis && e.datum > bis) continue;
-    const m = mappings[e.kunde];
+    const m = mappings[e.kunde] ?? byName.get(e.kunde.toLocaleLowerCase("de"));
     const payerId = typeof m === "string" && payers[m] ? m : null;
     const payer = payerId ? payers[payerId] : (m?.contactId ? { name: m.name, contactId: m.contactId } : null);
     const key = payerId ? `p:${payerId}` : payer ? `c:${payer.contactId}` : `n:${e.kunde}`;

@@ -1,4 +1,5 @@
-import { formatDateDE, groupByCustomer, parseTimesheet, toLineItems } from "./timesheet.js";
+import { applyPrices, DEFAULT_PRICES, formatDateDE, groupByCustomer, parseRows, toLineItems } from "./timesheet.js";
+import { readAnyFile } from "./readers.js";
 import { assignNames, deletePayer, familySuggestions, lastName, migrate, recipientOf, unassignName } from "./payers.js";
 
 // ---------------------------------------------------------------- Hilfsmittel
@@ -129,13 +130,14 @@ function currentGroups() {
 function renderImport() {
   if (state.results) return renderResults();
   if (!state.sheet) {
-    const input = h("input", { type: "file", accept: ".csv,text/csv,text/plain", onchange: onFile });
+    const input = h("input", { type: "file", onchange: onFile,
+      accept: ".csv,.txt,.xlsx,.xls,.xlsm,.ods,.docx,.pdf,text/csv,text/plain,application/pdf" });
     $view.replaceChildren(
       h("div", { class: "card" },
         h("h2", {}, "Stundenliste importieren"),
-        h("p", { class: "muted small" }, "Abrechnung als CSV auswählen. Pro Spieler bzw. Rechnungsempfänger wird ein ",
+        h("p", { class: "muted small" }, "Stundenliste als PDF, Excel, Word oder CSV auswählen. Datum, Uhrzeit, Dauer, Namen und Beträge werden automatisch erkannt. Pro Zahler wird ein ",
           h("b", {}, "Entwurf"), " in Lexware Office angelegt – nichts wird automatisch versendet."),
-        h("label", { class: "file-drop" }, input, h("strong", {}, "CSV-Datei wählen"), "z. B. abrechnung_2026-11.csv")));
+        h("label", { class: "file-drop" }, input, h("strong", {}, "Datei wählen"), "PDF · Excel · Word · CSV")));
     return;
   }
   const groups = currentGroups();
@@ -150,12 +152,17 @@ function renderImport() {
     h("div", { class: "card" },
       h("div", { class: "row" },
         h("div", { class: "grow" }, h("h2", {}, state.fileName),
-          h("div", { class: "muted small" }, `${state.sheet.entries.length} Einträge · Summe ${euro(state.sheet.sum)}`)),
+          h("div", { class: "muted small" }, `${state.format} · ${state.sheet.entries.length} Einträge · Summe ${euro(state.sheet.sum)}`)),
         h("button", { class: "btn small secondary", onclick: () => { state.sheet = null; renderImport(); } }, "Andere")),
       state.sheet.warnings.map((w) => h("div", { class: "msg warn", style: "margin:10px 0 0" }, w)),
       h("div", { class: "grid2", style: "margin-top:12px" },
         h("div", {}, h("label", {}, "Leistung von"), dateInput("von")),
         h("div", {}, h("label", {}, "bis"), dateInput("bis")))),
+    state.sheet.needsPrices ? priceCard() : "",
+    h("div", { class: "card" },
+      h("label", {}, "Zusatz auf jeder Position (optional)"),
+      h("input", { value: state.zusatz, placeholder: "z. B. Trainer: Christoph Meister",
+        onchange: (e) => { state.zusatz = e.target.value.trim(); } })),
     suggestionsCard(groups),
     unmatched ? h("p", { class: "muted small" },
       `${unmatched} Rechnungen ohne Lexware-Kontakt – dort wird der angezeigte Name als neue Adresse verwendet. Antippen, um Zahler festzulegen, zusammenzuführen oder umzubenennen.`) : "",
@@ -184,19 +191,66 @@ async function onFile(e) {
   const file = e.target.files[0];
   if (!file) return;
   try {
-    const buf = await file.arrayBuffer();
-    let text = new TextDecoder("utf-8").decode(buf);
-    if (text.includes("�")) text = new TextDecoder("windows-1252").decode(buf);
-    state.sheet = parseTimesheet(text);
+    $view.replaceChildren(h("div", { class: "card center" }, h("p", { class: "muted" }, `${file.name} wird gelesen …`)));
+    await ensureSettings();
+    const { rows, format } = await readAnyFile(file);
+    state.sheet = parseRows(rows);
+    state.format = format;
+    state.zusatz = "";
+    state.kategorie = state.settings.kategorie || "B";
+    repriceSheet();
     state.fileName = file.name;
     state.von = state.sheet.meta.zeitraum?.von || state.sheet.entries.reduce((m, x) => (x.datum < m ? x.datum : m), "9999");
     state.bis = state.sheet.meta.zeitraum?.bis || state.sheet.entries.reduce((m, x) => (x.datum > m ? x.datum : m), "");
     state.excluded.clear();
-    await ensureSettings();
     renderImport();
   } catch (ex) {
+    state.sheet = null;
+    renderImport();
     $view.prepend(h("div", { class: "msg err" }, ex.message));
   }
+}
+
+function priceTable() {
+  const p = state.settings.preise || {};
+  return Object.fromEntries(["A", "B", "C"].map((k) => [k, { ...DEFAULT_PRICES[k], ...(p[k] || {}) }]));
+}
+
+function repriceSheet() {
+  if (state.sheet?.needsPrices) applyPrices(state.sheet, priceTable(), state.kategorie);
+}
+
+/** Preise für Listen ohne Beträge: Kategorie + Preis pro Person/60 Min. je Gruppengröße. */
+function priceEditor(kat, onChange) {
+  const p = priceTable()[kat];
+  return h("div", { class: "grid4" }, [1, 2, 3, 4].map((n) => h("div", {},
+    h("label", {}, n === 1 ? "Einzel" : `${n}er${n === 4 ? "+" : ""}`),
+    h("input", { type: "number", inputmode: "decimal", step: "0.5", min: "0", value: p[n] ?? "",
+      onchange: async (e) => {
+        const table = priceTable();
+        table[kat] = { ...table[kat], [n]: Number(e.target.value || 0) };
+        await saveSettings({ preise: table });
+        onChange?.();
+      } }))));
+}
+
+function priceCard() {
+  const sizes = {};
+  for (const e of state.sheet.entries) if (e.gruppe) sizes[e.gruppe] = (sizes[e.gruppe] || 0) + 1;
+  const katSel = h("select", { onchange: async (e) => {
+    state.kategorie = e.target.value; repriceSheet(); renderImport();
+    await saveSettings({ kategorie: state.kategorie });
+  } }, ["A", "B", "C"].map((k) => h("option", { value: k, selected: state.kategorie === k }, `Kategorie ${k}`)));
+  const missing = state.sheet.missingPrices || [];
+  return h("div", { class: "card" },
+    h("h2", {}, "Preise für diese Liste"),
+    h("p", { class: "muted small", style: "margin-top:0" },
+      "Die Liste enthält keine Beträge. Preis pro Person und 60 Minuten (brutto, wie die Lexware-Artikel); längere Einheiten werden anteilig berechnet. ",
+      Object.entries(sizes).map(([n, c]) => `${n === "1" ? "Einzel" : `${n}er`}: ${c}×`).join(" · ")),
+    h("div", { class: "field" }, katSel),
+    priceEditor(state.kategorie, () => { repriceSheet(); renderImport(); }),
+    missing.length ? h("div", { class: "msg err", style: "margin:10px 0 0" },
+      `Für ${missing.map((n) => (n === 1 ? "Einzel" : `${n}er`)).join(", ")} ist in Kategorie ${state.kategorie} kein Preis hinterlegt – bitte eintragen.`) : "");
 }
 
 function suggestionsCard(groups) {
@@ -372,7 +426,7 @@ async function createDrafts(groups) {
     try {
       const r = await api("/invoices", { method: "POST", body: {
         recipient: recipientOf(g),
-        lineItems: toLineItems(g, { taxMode: s.taxMode, taxRate: s.taxRate }), von: g.von, bis: g.bis } });
+        lineItems: toLineItems(g, { taxMode: s.taxMode, taxRate: s.taxRate, zusatz: state.zusatz }), von: g.von, bis: g.bis } });
       results.push({ g, ok: true, id: r.id });
     } catch (ex) {
       results.push({ g, ok: false, error: ex.message });
@@ -524,6 +578,11 @@ async function renderEinstellungen() {
       h("div", { class: "field" }, h("label", {}, "Einleitungstext"), intro),
       h("div", { class: "field" }, h("label", {}, "Schlusstext"), remark),
       h("button", { class: "btn" }, "Speichern")),
+    h("div", { class: "card" },
+      h("h2", {}, "Trainingspreise"),
+      h("p", { class: "muted small", style: "margin-top:0" },
+        "Brutto pro Person und 60 Minuten – für Stundenlisten ohne Beträge. Werte aus den Lexware-Artikeln Kat. A/B/C."),
+      ["A", "B", "C"].map((k) => h("div", { class: "field" }, h("label", {}, `Kategorie ${k}`), priceEditor(k, () => toast("Gespeichert"))))),
     h("div", { class: "card" },
       h("h2", {}, `Rechnungsempfänger (${payerList.length})`),
       payerList.length ? h("ul", { class: "list" }, payerList.map((p) => h("li", { class: "item" },

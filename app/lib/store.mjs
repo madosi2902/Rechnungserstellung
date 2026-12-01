@@ -12,6 +12,12 @@ export const DEFAULT_SETTINGS = {
   payers: {},                // Rechnungsempfänger: id -> { name, contactId?, street?, zip?, city? }
   mappings: {},              // "Name aus Liste" -> payerId
   dismissed: [],             // abgelehnte Familien-Vorschläge (Nachnamen)
+  kategorie: "B",            // Preiskategorie für Listen ohne Preise
+  preise: {                  // brutto pro Person / 60 Min. (aus Lexware-Artikeln)
+    A: { 1: 52, 2: 27, 3: 19, 4: 19 },
+    B: { 1: 45, 2: 25, 3: 17, 4: 13 },
+    C: { 1: 0, 2: 22, 3: 14, 4: 11 },
+  },
 };
 
 async function blobStore() {
