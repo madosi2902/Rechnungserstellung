@@ -44,6 +44,8 @@ export async function handle(req, { lexwareFactory } = {}) {
       return json(await lexware().searchCustomers(url.searchParams.get("q")));
     }
 
+    if (path === "/articles" && req.method === "GET") return json(await lexware().listArticles());
+
     if (path === "/ping" && req.method === "GET") return json(await lexware().ping());
 
     if (path === "/invoices" && req.method === "POST") {

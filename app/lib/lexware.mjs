@@ -64,6 +64,21 @@ export function createLexware({ apiKey, baseUrl = "https://api.lexware.io", fetc
       return (data.content || []).map(toContact);
     },
 
+    /** Artikel/Leistungen aus Lexware (z. B. Trainingspreise). */
+    async listArticles() {
+      const out = [];
+      for (let page = 0; page < 10; page++) {
+        const data = await (await call("GET", "/v1/articles", { params: { page, size: 250 } })).json();
+        for (const a of data.content || []) {
+          out.push({ id: a.id, titel: a.title, beschreibung: a.description || "", typ: a.type, einheit: a.unitName,
+                     netto: a.price?.netPrice ?? null, brutto: a.price?.grossPrice ?? null,
+                     steuer: a.price?.taxRate ?? null, nummer: a.articleNumber || "" });
+        }
+        if (data.last !== false || page + 1 >= (data.totalPages ?? 1)) break;
+      }
+      return out;
+    },
+
     /** Verbindungstest: liefert die Anzahl der Kunden-Kontakte. */
     async ping() {
       const data = await (await call("GET", "/v1/contacts", { params: { customer: "true", page: 0, size: 1 } })).json();
