@@ -29,7 +29,7 @@ export function payerOf(settings, name) {
   return typeof id === "string" && settings.payers?.[id] ? { id, ...settings.payers[id] } : null;
 }
 
-/** Nachname eines Eintrags; bei "Elias Wagner Benjamin Wagner" → "Wagner". Nur Vorname → null. */
+/** Nachname eines Eintrags; bei "Tim Muster Leo Muster" → "Muster". Nur Vorname → null. */
 export function lastName(name) {
   const t = String(name).trim().split(/\s+/);
   return t.length < 2 ? null : t.at(-1);

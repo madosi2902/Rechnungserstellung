@@ -79,6 +79,18 @@ export function createLexware({ apiKey, baseUrl = "https://api.lexware.io", fetc
       return out;
     },
 
+    /** Neueste Rechnungen (für Zahler-Vorschläge): [{ nummer, datum, kunde }] */
+    async recentInvoices(pages = 4) {
+      const out = [];
+      for (let page = 0; page < pages; page++) {
+        const data = await (await call("GET", "/v1/voucherlist", { params: {
+          voucherType: "invoice", voucherStatus: "any", sort: "voucherDate,DESC", page, size: 250 } })).json();
+        for (const v of data.content || []) out.push({ nummer: v.voucherNumber, datum: (v.voucherDate || "").slice(0, 10), kunde: (v.contactName || "").trim() });
+        if (data.last !== false || page + 1 >= (data.totalPages ?? 1)) break;
+      }
+      return out;
+    },
+
     /** Verbindungstest: liefert die Anzahl der Kunden-Kontakte. */
     async ping() {
       const data = await (await call("GET", "/v1/contacts", { params: { customer: "true", page: 0, size: 1 } })).json();

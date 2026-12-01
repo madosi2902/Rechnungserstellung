@@ -2,6 +2,7 @@
 import { checkPassword, issueToken, verifyToken } from "../../lib/auth.mjs";
 import { buildInvoicePayload, createLexware, LexwareError } from "../../lib/lexware.mjs";
 import { loadSettings, saveSettings } from "../../lib/store.mjs";
+import { payerHints } from "../../lib/hints.mjs";
 
 const env = (k) => globalThis.Netlify?.env?.get?.(k) ?? process.env[k];
 
@@ -42,6 +43,11 @@ export async function handle(req, { lexwareFactory } = {}) {
 
     if (path === "/contacts" && req.method === "GET") {
       return json(await lexware().searchCustomers(url.searchParams.get("q")));
+    }
+
+    if (path === "/payer-hints" && req.method === "POST") {
+      const { names = [] } = await req.json();
+      return json(payerHints(names.slice(0, 300), await lexware().recentInvoices(4)));
     }
 
     if (path === "/articles" && req.method === "GET") return json(await lexware().listArticles());

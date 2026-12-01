@@ -105,32 +105,32 @@ test("API: Login, Kontakte, Entwurf anlegen, Suche, PDF", async () => {
   const { token } = await (await call("/login", { method: "POST", body: { password: "geheim-123" } })).json();
   assert.ok(token);
 
-  const contacts = await (await call("/contacts?q=zantop", { token })).json();
-  assert.deepEqual(contacts.map((c) => c.name), ["Finn Zantop"]);
+  const contacts = await (await call("/contacts?q=beispiel", { token })).json();
+  assert.deepEqual(contacts.map((c) => c.name), ["Finn Beispiel"]);
   assert.equal(contacts[0].email, "finn@example.com");
-  assert.equal(fake.calls.at(-1).params.name, "zantop");
+  assert.equal(fake.calls.at(-1).params.name, "beispiel");
   assert.deepEqual((await (await call("/contacts?q=10003", { token })).json()).map((c) => c.name), ["TC Grün-Weiß e.V."]);
   assert.deepEqual(await (await call("/contacts?q=ab", { token })).json(), [], "unter 3 Zeichen: keine Anfrage");
   assert.deepEqual(await (await call("/ping", { token })).json(), { customers: 3 });
 
   const s = await (await call("/settings", { method: "PUT", token, body: { taxMode: "vatfree",
-    mappings: { "Ben Beispiel": { contactId: "c-wagner", name: "Familie Wagner" } } } })).json();
+    mappings: { "Ben Beispiel": { contactId: "c-muster", name: "Familie Muster" } } } })).json();
   assert.equal(s.taxMode, "vatfree");
-  assert.equal((await (await call("/settings", { token })).json()).mappings["Ben Beispiel"].contactId, "c-wagner");
+  assert.equal((await (await call("/settings", { token })).json()).mappings["Ben Beispiel"].contactId, "c-muster");
   await call("/settings", { method: "PUT", token, body: { title: "Rechnung Training" } });
   const after = await (await call("/settings", { token })).json();
   assert.equal(after.title, "Rechnung Training");
-  assert.equal(after.mappings["Ben Beispiel"].contactId, "c-wagner", "Teil-Speichern darf Zuordnungen nicht löschen");
+  assert.equal(after.mappings["Ben Beispiel"].contactId, "c-muster", "Teil-Speichern darf Zuordnungen nicht löschen");
 
   const r = await call("/invoices", { method: "POST", token, body: {
-    recipient: { contactId: "c-wagner" }, lineItems: [{ type: "custom", name: "x", quantity: 1 }], von: "2026-11-01", bis: "2026-11-30" } });
+    recipient: { contactId: "c-muster" }, lineItems: [{ type: "custom", name: "x", quantity: 1 }], von: "2026-11-01", bis: "2026-11-30" } });
   assert.equal(r.status, 200);
   const post = fake.calls.find((c) => c.method === "POST");
   assert.equal(post.auth, "Bearer lex-key");
   assert.deepEqual(post.params, {}, "Entwurf: darf nicht finalisieren");
   assert.equal(post.body.taxConditions.taxType, "vatfree");
 
-  const list = await (await call("/invoices?kunde=Wagner", { token })).json();
+  const list = await (await call("/invoices?kunde=Muster", { token })).json();
   assert.deepEqual(list.map((v) => v.nummer), ["RE0101"], "Namensfilter greift");
   assert.deepEqual((await (await call("/invoices?nummer=%230102", { token })).json()).map((v) => v.nummer), ["RE0102"], "#0102 -> RE0102");
   const pdf1 = await call("/invoices/i1/pdf", { token });

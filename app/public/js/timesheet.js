@@ -54,7 +54,7 @@ const ART = /training|einzel|gruppe|kurs|camp|stunde|probe|match/i;
 const toMin = (h, m) => Number(h) * 60 + Number(m);
 const fmtTime = (min) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
 
-/** Mehrere Spieler aus einem Namensfeld: "Clara,Nicolas,Jonathan Gostian", "Lisa u.Fabian Maierhofer" … */
+/** Mehrere Spieler aus einem Namensfeld: "Clara,Nico,Jonas Probe", "Lisa u.Tom Muster" … */
 export function splitPlayers(raw) {
   const s = String(raw || "").replace(/\s*(?:\bu\.|\bund\b|&|\+|\/)\s*/gi, ",");
   const parts = s.split(/[,;]/).map((p) => p.replace(/\s+/g, " ").trim()).filter(Boolean);
@@ -189,8 +189,7 @@ export function parseRows(rows, { defaultYear } = {}) {
       const andere = spieler.filter((x) => x !== sp);
       entries.push({ datum, kunde: sp, minuten: minuten ?? 60, gruppe: spieler.length, zeit, zeile: i + 1,
                      art: art || (spieler.length === 1 ? "Einzeltraining" : `Gruppentraining (${spieler.length} Pers.)`),
-                     notiz: [andere.length ? `mit ${andere.join(", ")}` : "", notiz].filter(Boolean).join(" – "),
-                     betrag: null });
+                     mit: andere.join(", "), notiz, betrag: null });
     }
   }
   if (!entries.length) {
@@ -221,8 +220,11 @@ export const DEFAULT_PRICES = {
   C: { 1: 0, 2: 22, 3: 14, 4: 11 },
 };
 
+/** Bezeichnungen wie die Lexware-Artikel („2er Training Kat. B“ / „2er Gruppentraining Kategorie B“). */
 export const trainingLabel = (n, kat) =>
-  n === 1 ? `Einzelunterricht Kat. ${kat}` : `${Math.min(n, 9)}er Gruppentraining Kat. ${kat}`;
+  n === 1 ? `Einzelunterricht Kat. ${kat}` : n >= 4 ? `${Math.min(n, 9)}er Gruppentraining Kat. ${kat}` : `${n}er Training Kat. ${kat}`;
+export const trainingText = (n, kat) =>
+  n === 1 ? `Einzelunterricht Kat. ${kat}` : `${Math.min(n, 9)}er Gruppentraining Kategorie ${kat}`;
 
 /** Setzt Beträge für Einträge ohne Preis: Preis pro Person/Stunde je Gruppengröße × Dauer. */
 export function applyPrices(parsed, table = DEFAULT_PRICES, kategorie = "B") {
@@ -236,6 +238,7 @@ export function applyPrices(parsed, table = DEFAULT_PRICES, kategorie = "B") {
     if (!r) parsed.missingPrices.push(e.gruppe);
     e.betrag = round2(r * (e.minuten || 60) / 60);
     e.art = trainingLabel(e.gruppe, kategorie);
+    e.artText = trainingText(e.gruppe, kategorie);
   }
   parsed.missingPrices = [...new Set(parsed.missingPrices)];
   parsed.sum = round2(parsed.entries.reduce((s, e) => s + (e.betrag || 0), 0));
@@ -277,19 +280,37 @@ export function groupByCustomer(entries, { von, bis, mappings = {}, payers = {} 
     .sort((a, b) => a.kunde.localeCompare(b.kunde, "de"));
 }
 
-/** Rechnungspositionen für Lexware aus einer Gruppe. */
-export function toLineItems(group, { taxMode = "gross", taxRate = 19, zusatz = "" } = {}) {
+/**
+ * Rechnungspositionen für Lexware aus einer Gruppe.
+ * sammeln=true: gleiche Leistungen zusammenfassen wie bisher in Lexware üblich:
+ *   „4 × 2er Training Kat. B – 2er Gruppentraining Kategorie B á 60 Min am 05.10., 12.10., …“
+ * sammeln=false: eine Position pro Termin.
+ */
+export function toLineItems(group, { taxMode = "gross", taxRate = 19, zusatz = "", sammeln = false } = {}) {
   const rate = taxMode === "vatfree" ? 0 : taxRate;
-  const priceKey = taxMode === "net" ? "netAmount" : "grossAmount";
+  const price = (b) => (taxMode === "vatfree" ? { currency: "EUR", netAmount: b, taxRatePercentage: 0 }
+    : { currency: "EUR", [taxMode === "net" ? "netAmount" : "grossAmount"]: b, taxRatePercentage: rate });
+  const multi = group.namen.length > 1 || group.entries.some((e) => e.kunde !== group.kunde);
+  if (sammeln) {
+    const buckets = new Map();
+    for (const e of group.entries) {
+      const key = [e.art, e.minuten, e.betrag, e.notiz || ""].join("|");
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(e);
+    }
+    return [...buckets.values()].map((list) => {
+      const e = list[0];
+      const tage = [...new Set(list.map((x) => { const [, m, d] = x.datum.split("-"); return `${d}.${m}.`; }))];
+      const spieler = [...new Set(list.map((x) => x.kunde))];
+      const text = `${e.artText || e.art}${e.minuten ? ` á ${e.minuten} Min` : ""} am ${tage.join(", ")}`;
+      const desc = [zusatz, text, multi ? `Spieler: ${spieler.join(", ")}` : "", e.notiz].filter(Boolean).join(" – ");
+      return { type: "custom", name: e.art, description: desc, quantity: list.length, unitName: "Stück", unitPrice: price(e.betrag) };
+    });
+  }
   return group.entries.map((e) => {
     const name = `${e.art} am ${formatDateDE(e.datum)}${e.zeit ? `, ${e.zeit} Uhr` : ""}${e.minuten ? ` (${e.minuten} Min.)` : ""}`;
-    const multi = group.namen.length > 1 || e.kunde !== group.kunde;
-    const desc = [zusatz, multi ? `Spieler: ${e.kunde}` : "", e.notiz].filter(Boolean).join(" – ");
-    const item = {
-      type: "custom", name, quantity: 1, unitName: "Einheit",
-      unitPrice: { currency: "EUR", [priceKey]: e.betrag, taxRatePercentage: rate },
-    };
-    if (taxMode === "vatfree") item.unitPrice = { currency: "EUR", netAmount: e.betrag, taxRatePercentage: 0 };
+    const desc = [zusatz, multi ? `Spieler: ${e.kunde}` : "", e.mit ? `mit ${e.mit}` : "", e.notiz].filter(Boolean).join(" – ");
+    const item = { type: "custom", name, quantity: 1, unitName: "Einheit", unitPrice: price(e.betrag) };
     if (desc) item.description = desc;
     return item;
   });

@@ -17,11 +17,11 @@ Kopfzeilen wie *Datum / von / bis / Std / Name / Betrag* – oder ohne Kopfzeile
 
 - Datum steht nur in der ersten Zeile eines Tages → wird für die folgenden Zeilen übernommen (auch über Seitenumbrüche).
 - Uhrzeiten „10.00 / 11.00“, „10:00-11:00“, „15:00 - 16:00 Uhr“ → Dauer wird berechnet.
-- Mehrere Spieler: „Clara,Nicolas,Jonathan Gostian“, „Lisa u.Fabian Maierhofer“, „Paul Gruber,Maria Moroiu“.
+- Mehrere Spieler: „Clara,Nico,Jonas Probe“, „Lisa u.Tom Muster“, „Paul Beispiel,Maria Test“.
 - **Ohne Beträge** (z. B. Trainer-Stundenlisten) rechnet die App mit der Preisliste nach Kategorie
   A/B/C und Gruppengröße (Preis pro Person je 60 Min., brutto – Werte aus den Lexware-Artikeln).
   Kategorie und Preise sind beim Import und unter Einstellungen änderbar.
-- Optionaler Zusatz auf jeder Position, z. B. „Trainer: Christoph Meister“.
+- Optionaler Zusatz auf jeder Position, z. B. „Trainer: Max Trainer“.
 
 ## So funktioniert der Import
 

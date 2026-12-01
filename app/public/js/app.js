@@ -163,8 +163,11 @@ function renderImport() {
     state.sheet.needsPrices ? priceCard() : "",
     h("div", { class: "card" },
       h("label", {}, "Zusatz auf jeder Position (optional)"),
-      h("input", { value: state.zusatz, placeholder: "z. B. Trainer: Christoph Meister",
+      h("input", { value: state.zusatz, placeholder: "z. B. Trainer: Max Trainer",
         onchange: (e) => { state.zusatz = e.target.value.trim(); } })),
+    unmatched ? h("div", { class: "card" },
+      h("button", { class: "btn secondary", onclick: () => openHints(groups) }, "Zahler aus bisherigen Lexware-Rechnungen vorschlagen"),
+      h("p", { class: "muted small", style: "margin:8px 0 0" }, "Sucht in euren letzten Rechnungen, an wen für diese Spieler schon abgerechnet wurde.")) : "",
     suggestionsCard(groups),
     unmatched ? h("p", { class: "muted small" },
       `${unmatched} Rechnungen ohne Lexware-Kontakt – dort wird der angezeigte Name als neue Adresse verwendet. Antippen, um Zahler festzulegen, zusammenzuführen oder umzubenennen.`) : "",
@@ -255,6 +258,54 @@ function priceCard() {
       `Für ${missing.map((n) => (n === 1 ? "Einzel" : `${n}er`)).join(", ")} ist in Kategorie ${state.kategorie} kein Preis hinterlegt – bitte eintragen.`) : "");
 }
 
+/** Zahler-Vorschläge aus bisherigen Lexware-Rechnungen anzeigen und übernehmen. */
+async function openHints(groups) {
+  const names = [...new Set(groups.filter((g) => !g.payerId && !g.contactId).flatMap((g) => g.namen))];
+  openSheet(h("h2", {}, "Zahler aus Lexware"), h("p", { class: "muted center" }, "Durchsuche die letzten Rechnungen …"));
+  let hints;
+  try { hints = await api("/payer-hints", { method: "POST", body: { names } }); }
+  catch (ex) { openSheet(h("h2", {}, "Zahler aus Lexware"), h("div", { class: "msg err" }, ex.message),
+    h("button", { class: "btn secondary", onclick: closeSheet }, "Schließen")); return; }
+  const rows = names.filter((n) => hints[n]).map((n) => {
+    const x = hints[n];
+    const box = h("input", { type: "checkbox", checked: x.sicher });
+    const input = h("input", { value: x.payer, style: "padding:8px" });
+    return { n, box, input, el: h("div", { class: "entry", style: "align-items:center;gap:10px" }, box,
+      h("div", { class: "grow" }, h("div", { class: "name" }, n),
+        h("div", { class: "muted small" }, `zuletzt ${x.nummer} vom ${formatDateDE(x.datum)}${x.sicher ? "" : " – bitte prüfen"}`),
+        h("div", { style: "margin-top:4px" }, input))) };
+  });
+  const missing = names.filter((n) => !hints[n]);
+  openSheet(
+    h("h2", {}, "Zahler aus Lexware"),
+    h("p", { class: "muted small", style: "margin-top:0" },
+      rows.length ? `Für ${rows.length} von ${names.length} Spielern gibt es frühere Rechnungen. Sichere Treffer sind angehakt; Namen lassen sich vor dem Übernehmen ändern.`
+        : "Keine früheren Rechnungen für diese Spieler gefunden."),
+    h("div", { style: "max-height:52vh;overflow:auto" }, rows.map((r) => r.el)),
+    missing.length ? h("p", { class: "muted small" }, `Ohne Treffer: ${missing.join(", ")}`) : "",
+    rows.length ? h("button", { class: "btn", style: "margin-top:12px", onclick: async () => {
+      const chosen = rows.filter((r) => r.box.checked && r.input.value.trim());
+      if (!chosen.length) { toast("Nichts ausgewählt"); return; }
+      await mutate((st) => {
+        let cur = st;
+        const byPayer = new Map();
+        for (const r of chosen) {
+          const name = r.input.value.trim();
+          if (!byPayer.has(name)) byPayer.set(name, []);
+          byPayer.get(name).push(r.n);
+        }
+        for (const [name, spieler] of byPayer) {
+          const existing = Object.entries(cur.payers || {}).find(([, p]) =>
+            String(p.name).toLocaleLowerCase("de") === name.toLocaleLowerCase("de"))?.[0];
+          cur = assignNames(cur, spieler, { payerId: existing, payer: existing ? {} : { name } }).settings;
+        }
+        return cur;
+      });
+      closeSheet(); toast(`${chosen.length} Spieler zugeordnet`); renderImport();
+    } }, "Ausgewählte übernehmen") : "",
+    h("button", { class: "btn secondary", style: "margin-top:8px", onclick: closeSheet }, "Abbrechen"));
+}
+
 function suggestionsCard(groups) {
   const sugg = familySuggestions(groups, state.settings.dismissed || []);
   if (!sugg.length) return "";
@@ -312,7 +363,7 @@ function openMerge(preselected, suggestedName = "") {
     return score(a) - score(b) || a.kunde.localeCompare(b.kunde, "de");
   });
   const existing = preselected.find((g) => g.payerId);
-  const name = h("input", { value: existing?.kunde || suggestedName, placeholder: "z. B. Richard Wagner",
+  const name = h("input", { value: existing?.kunde || suggestedName, placeholder: "z. B. Peter Muster",
                             autocomplete: "off" });
   const boxes = sorted.map((g) => ({ g, box: h("input", { type: "checkbox", checked: pre.has(g.key) }) }));
   openSheet(
@@ -344,7 +395,7 @@ function editPayer(g, { onDone = renderImport } = {}) {
     const el = h("input", { value: p[k] || "", ...attrs });
     return [el, h("div", { class: "field" }, h("label", {}, label), el)];
   };
-  const [name, nameF] = f("name", "Name auf der Rechnung", { value: g.kunde, placeholder: "z. B. Dr. Tore Zantop" });
+  const [name, nameF] = f("name", "Name auf der Rechnung", { value: g.kunde, placeholder: "z. B. Dr. Eva Beispiel" });
   const [street, streetF] = f("street", "Straße und Hausnummer", { autocomplete: "street-address" });
   const [zip, zipF] = f("zip", "PLZ", { inputmode: "numeric", autocomplete: "postal-code" });
   const [city, cityF] = f("city", "Ort", { autocomplete: "address-level2" });
@@ -428,7 +479,8 @@ async function createDrafts(groups) {
     try {
       const r = await api("/invoices", { method: "POST", body: {
         recipient: recipientOf(g),
-        lineItems: toLineItems(g, { taxMode: s.taxMode, taxRate: s.taxRate, zusatz: state.zusatz }), von: g.von, bis: g.bis } });
+        lineItems: toLineItems(g, { taxMode: s.taxMode, taxRate: s.taxRate, zusatz: state.zusatz,
+          sammeln: s.sammelpositionen !== false }), von: g.von, bis: g.bis } });
       results.push({ g, ok: true, id: r.id });
     } catch (ex) {
       results.push({ g, ok: false, error: ex.message });
@@ -563,6 +615,7 @@ async function renderEinstellungen() {
   const title = h("input", { value: s.title });
   const intro = h("textarea", { value: s.intro });
   const remark = h("textarea", { value: s.remark });
+  const sammeln = h("input", { type: "checkbox", checked: s.sammelpositionen !== false });
   const payerList = Object.entries(s.payers || {}).map(([id, p]) => ({ id, ...p,
     namen: Object.entries(s.mappings || {}).filter(([, v]) => v === id).map(([n]) => n) }))
     .sort((a, b) => a.name.localeCompare(b.name, "de"));
@@ -570,7 +623,7 @@ async function renderEinstellungen() {
     h("form", { class: "card", onsubmit: async (e) => {
       e.preventDefault();
       await saveSettings({ taxMode: tax.value, taxRate: Number(rate.value), title: title.value,
-                           intro: intro.value, remark: remark.value });
+                           intro: intro.value, remark: remark.value, sammelpositionen: sammeln.checked });
       toast("Gespeichert");
     } },
       h("h2", {}, "Rechnung"),
@@ -579,6 +632,8 @@ async function renderEinstellungen() {
       h("div", { class: "field" }, h("label", {}, "Titel"), title),
       h("div", { class: "field" }, h("label", {}, "Einleitungstext"), intro),
       h("div", { class: "field" }, h("label", {}, "Schlusstext"), remark),
+      h("label", { class: "row field", style: "color:var(--text);font-size:15px" }, sammeln,
+        h("span", {}, "Gleiche Leistungen zusammenfassen (z. B. „4 × 2er Training Kat. B … am 09.11., 16.11., …“)")),
       h("button", { class: "btn" }, "Speichern")),
     h("div", { class: "card" },
       h("h2", {}, "Trainingspreise"),

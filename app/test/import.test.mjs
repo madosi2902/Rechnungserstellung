@@ -5,9 +5,9 @@ import { csvToRows } from "../public/js/readers.js";
 import { pdfRows } from "./pdf-node.mjs";
 
 test("Spieler aufteilen: Kommas, 'u.', gemeinsamer Nachname", () => {
-  assert.deepEqual(splitPlayers("Clara,Nicolas,Jonathan Gostian"), ["Clara Gostian", "Nicolas Gostian", "Jonathan Gostian"]);
-  assert.deepEqual(splitPlayers("Lisa u.Fabian Maierhofer"), ["Lisa Maierhofer", "Fabian Maierhofer"]);
-  assert.deepEqual(splitPlayers("Paul Gruber,Maria Moroiu"), ["Paul Gruber", "Maria Moroiu"]);
+  assert.deepEqual(splitPlayers("Clara,Nico,Jonas Probe"), ["Clara Probe", "Nico Probe", "Jonas Probe"]);
+  assert.deepEqual(splitPlayers("Lisa u.Tom Muster"), ["Lisa Muster", "Tom Muster"]);
+  assert.deepEqual(splitPlayers("Paul Beispiel,Maria Test"), ["Paul Beispiel", "Maria Test"]);
   assert.deepEqual(splitPlayers("Philip,Dominik"), ["Philip", "Dominik"]);
   assert.deepEqual(splitPlayers("Clara & Dora Probe"), ["Clara Probe", "Dora Probe"]);
   assert.deepEqual(splitPlayers("Oliver"), ["Oliver"]);
@@ -32,8 +32,8 @@ test("PDF-Stundenliste: Kopf, fortgeschriebenes Datum, Seitenumbruch, Gruppen", 
     "2026-11-04 18:00–19:00 Jan 2 60 25",
     "2026-11-05 09:00–10:00 Kai 1 60 45",
   ]);
-  assert.equal(p.entries[0].art, "2er Gruppentraining Kat. B");
-  assert.equal(p.entries[0].notiz, "mit Bernd Beispiel");
+  assert.equal(p.entries[0].art, "2er Training Kat. B");
+  assert.equal(p.entries[0].mit, "Bernd Beispiel");
   assert.equal(p.sum, 313.5);
 });
 
@@ -63,6 +63,13 @@ test("Positionstext mit Uhrzeit und Zusatz", () => {
   const [g] = groupByCustomer(p.entries);
   const [item] = toLineItems(g, { zusatz: "Trainer: Beispiel" });
   assert.equal(item.name, "Einzelunterricht Kat. B am 09.11.2026, 10:00–11:00 Uhr (60 Min.)");
+  const rows2 = csvToRows("Datum;von;bis;Name\n09.11.26;10.00;11.00;Anna Muster,Bernd Beispiel\n16.11.26;10.00;11.00;Anna Muster,Bernd Beispiel\n17.11.26;12.00;13.00;Anna Muster");
+  const [ga] = groupByCustomer(applyPrices(parseRows(rows2), undefined, "B").entries).filter((x) => x.kunde === "Anna Muster");
+  const items = toLineItems(ga, { sammeln: true });
+  assert.deepEqual(items.map((i) => [i.quantity, i.name, i.description, i.unitPrice.grossAmount]), [
+    [2, "2er Training Kat. B", "2er Gruppentraining Kategorie B á 60 Min am 09.11., 16.11.", 25],
+    [1, "Einzelunterricht Kat. B", "Einzelunterricht Kat. B á 60 Min am 17.11.", 45],
+  ]);
   assert.equal(item.description, "Trainer: Beispiel");
   assert.equal(item.unitPrice.grossAmount, 45);
 });

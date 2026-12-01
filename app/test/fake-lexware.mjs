@@ -2,14 +2,14 @@
 export function fakeLexwareFetch() {
   const calls = [];
   const invoices = [
-    { id: "i1", voucherNumber: "RE0101", voucherDate: "2026-10-31T00:00:00.000+01:00", contactName: "Familie Wagner",
+    { id: "i1", voucherNumber: "RE0101", voucherDate: "2026-10-31T00:00:00.000+01:00", contactName: "Familie Muster",
       totalAmount: 1379, voucherStatus: "paid" },
-    { id: "i2", voucherNumber: "RE0102", voucherDate: "2026-10-31T00:00:00.000+01:00", contactName: "Finn Zantop",
+    { id: "i2", voucherNumber: "RE0102", voucherDate: "2026-10-31T00:00:00.000+01:00", contactName: "Finn Beispiel",
       totalAmount: 416, voucherStatus: "open" },
   ];
   const contacts = [
-    { id: "c-wagner", roles: { customer: { number: 10001 } }, person: { firstName: "Familie", lastName: "Wagner" } },
-    { id: "c-finn", roles: { customer: { number: 10002 } }, person: { firstName: "Finn", lastName: "Zantop" },
+    { id: "c-muster", roles: { customer: { number: 10001 } }, person: { firstName: "Familie", lastName: "Muster" } },
+    { id: "c-finn", roles: { customer: { number: 10002 } }, person: { firstName: "Finn", lastName: "Beispiel" },
       emailAddresses: { private: ["finn@example.com"] } },
     { id: "c-tc", roles: { customer: { number: 10003 } }, company: { name: "TC Grün-Weiß e.V." } },
   ];
